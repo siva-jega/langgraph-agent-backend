@@ -27,7 +27,6 @@ from .models import (
     GetUserInfoResult,
 )
 from .utils import get_airtable_credentials, make_airtable_request
-from common.tools.utils.writer import emit_update
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +94,7 @@ async def list_airtable_records(
 
         if fields:
             for field in fields:
-                params[f"fields[]"] = field
+                params["fields[]"] = field
         if filter_by_formula:
             params["filterByFormula"] = filter_by_formula
         if max_records:

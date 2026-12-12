@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from workflow_service.engine.dag import DagExecutor
 from workflow_service.engine.nodes.identity_trigger import IdentityTriggerExecutor

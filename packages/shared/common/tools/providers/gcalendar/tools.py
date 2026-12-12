@@ -1,7 +1,7 @@
 """Google Calendar tools for managing events."""
 
 from datetime import timedelta, datetime, timezone
-from typing import List, Optional, Dict
+from typing import List, Dict
 from langchain_core.tools import tool, Tool
 from langchain_core.runnables import RunnableConfig
 import logging

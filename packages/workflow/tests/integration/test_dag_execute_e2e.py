@@ -9,16 +9,12 @@ Run with: uv run pytest tests/integration -m integration
 """
 import json
 import pytest
-import pytest_asyncio
 import respx
 import httpx
-from uuid import uuid4
 
 from workflow_service.engine.dag import DagExecutor
 from tests.integration.factories import (
     make_workflow,
-    make_node,
-    make_edge,
     make_run,
     seed_graph,
 )

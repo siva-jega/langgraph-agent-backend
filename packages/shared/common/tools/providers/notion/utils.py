@@ -1,7 +1,7 @@
 """Utility functions for Notion integration."""
 
 import asyncio
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 import requests
 from common.integration import get_token
 from common.modules.token import TokenResponse

@@ -303,7 +303,7 @@ async def create_lead_aide(
 
     try:
         configurable = config.get("configurable", {}) or {}
-        user_id = configurable.get("user_id")
+        configurable.get("user_id")
 
         if not widget_id:
             widget_id = configurable.get("agent_id")

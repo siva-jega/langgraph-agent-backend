@@ -1,7 +1,4 @@
-import json
 import logging
-from typing import Any
-from uuid import uuid4
 
 from common.infrastructure.postgres import get_pg
 

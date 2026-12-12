@@ -2,7 +2,6 @@ from typing import List
 import logging
 from tavily import AsyncTavilyClient
 from langchain_core.tools import tool, Tool
-from pydantic import BaseModel
 import os
 import dotenv
 from .models import WebSearchResult

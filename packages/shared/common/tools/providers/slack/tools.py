@@ -4,7 +4,6 @@ from typing import List, Optional, Dict, Any
 from langchain_core.tools import tool, Tool
 from langchain_core.runnables import RunnableConfig
 import logging
-from .models import SlackMessage, SlackChannel, SlackUser
 from .utils import (
     get_slack_credentials,
     execute_slack_request,
@@ -13,7 +12,6 @@ from .utils import (
     parse_slack_user,
     resolve_channel_id,
 )
-from common.tools.utils.writer import emit_update
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,6 @@ the asyncio.to_thread-wrapped sync MilvusClient).  Using the REST API directly:
 Initialized in core.lifecycle.
 """
 
-import asyncio
 import logging
 from typing import Any, List, Optional, Protocol
 

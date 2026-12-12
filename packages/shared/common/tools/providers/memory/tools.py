@@ -56,7 +56,7 @@ async def add_memory(
             }
 
         client = get_mem0_client(config.get("configurable", {}).get("mem0_api_key"))
-        result = client.add(memory, user_id=user_id, metadata=metadata)
+        client.add(memory, user_id=user_id, metadata=metadata)
         
         emit_update(
             {"tool": "Memory", "update": "Memory added successfully"},

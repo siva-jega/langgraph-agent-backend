@@ -2,8 +2,7 @@
 
 import asyncio
 import base64
-from datetime import datetime, timezone
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build

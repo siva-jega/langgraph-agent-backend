@@ -3,7 +3,7 @@
 import asyncio
 import httpx
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from tenacity import retry, stop_after_attempt, wait_exponential
 from common.integration import get_token
@@ -13,10 +13,6 @@ from .models import (
     CalendlyEventType,
     CalendlyInvitee,
     CalendlyUser,
-    CalendlySchedulingLink,
-    CalendlyNoShow,
-    CalendlyMeetingRecap,
-    CalendlyMeetingTranscript,
 )
 
 logger = logging.getLogger(__name__)

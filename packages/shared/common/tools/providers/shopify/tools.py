@@ -9,12 +9,11 @@ import ast
 import asyncio
 import json
 import logging
-import re
 from typing import Any, List, Optional
 
 import httpx
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool, Tool, tool
+from langchain_core.tools import BaseTool, tool
 
 from common.integration import get_retrieval
 from common.modules.retrieval import RetrievalResponse

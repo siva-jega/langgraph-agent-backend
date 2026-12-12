@@ -1,6 +1,5 @@
-from typing import List, Optional
+from typing import List
 from langchain_core.tools import tool, Tool
-from pydantic import BaseModel
 from .utils import get_zendesk_credentials, make_zendesk_request
 from langchain_core.runnables import RunnableConfig
 import logging
@@ -54,7 +53,7 @@ async def create_ticket(
         if not credentials:
             return CreateTicketResult(
                 success=False,
-                message=f"Failed to get Zendesk credentials",
+                message="Failed to get Zendesk credentials",
             )
         # Extract credentials from token response
         zendesk_domain = credentials.metadata.get("subdomain")
@@ -63,7 +62,7 @@ async def create_ticket(
 
         if not all([zendesk_domain, email, api_token]):
             logger.error(
-                f"Zendesk credentials incomplete. Missing zendesk_domain, email, or api_token."
+                "Zendesk credentials incomplete. Missing zendesk_domain, email, or api_token."
             )
             return (
                 CreateTicketResult(

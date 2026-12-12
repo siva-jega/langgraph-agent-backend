@@ -10,7 +10,6 @@ from langchain_core.tools import BaseTool, tool
 
 from common.integration import get_email
 from common.tools.utils.writer import emit_update
-from .models import CalendlyResult
 from .utils import (
     get_calendly_credentials,
     make_calendly_request,
@@ -405,8 +404,8 @@ async def book_meeting_calendly(
         except Exception as parse_err:
             logger.error("Failed to parse date/time: date=%s time=%s err=%s", date, time, parse_err)
             return _error_result(
-                f"I need a clearer date and time to book this. "
-                f"Try something like 'tomorrow at 3 PM' or '2026-03-06 at 15:00'."
+                "I need a clearer date and time to book this. "
+                "Try something like 'tomorrow at 3 PM' or '2026-03-06 at 15:00'."
             )
 
         booked_display = requested_dt.strftime("%B %d, %Y at %I:%M %p")

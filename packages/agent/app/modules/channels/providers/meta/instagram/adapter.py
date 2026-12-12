@@ -6,7 +6,6 @@ only contains what is unique to Instagram: inbound normalization and
 prompt overlay.
 """
 
-from typing import Any
 
 from app.modules.channels.providers.meta import MetaFeedProvider
 from app.modules.channels.schemas import (

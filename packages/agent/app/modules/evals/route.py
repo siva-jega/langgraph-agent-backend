@@ -14,7 +14,6 @@ and curl-from-an-engineer's-laptop all use one credential pair.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone

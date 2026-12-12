@@ -18,7 +18,6 @@ import httpx
 from app.core.config import app_settings
 from app.modules.channels.providers.base import ChannelProvider
 from app.modules.channels.schemas import (
-    InboundMessage,
     NormalizedInboundMessage,
     SendResult,
 )

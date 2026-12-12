@@ -10,14 +10,11 @@ from app.modules.common.handoff_client import check_active_handoff_api
 from common.modules.interrupt_client import create_interrupt
 from app.modules.agents.graph.escalation import escalation_check_node
 from app.modules.agents.graph.prompt import (
-    PROMPT_BUILDER_VERSION,
-    get_system_prompt,
     get_system_prompt_with_meta,
 )
 from app.core.config import app_settings
 from common.llm_utils import cache_read_tokens
 import logging
-from app.otel_utils import no_trace
 from app.core.types import AgentStreamResponse, ConversationMessage
 from langgraph.types import Command
 from langchain_core.messages import ToolMessage, AIMessageChunk, HumanMessage

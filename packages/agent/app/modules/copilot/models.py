@@ -1,6 +1,5 @@
-from typing import List, Optional
-from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import List
+from pydantic import BaseModel, ConfigDict
 
 
 class CopilotChatRequest(BaseModel):

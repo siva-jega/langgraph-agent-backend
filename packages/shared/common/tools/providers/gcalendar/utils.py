@@ -1,7 +1,7 @@
 """Utility functions for Google Calendar integration."""
 
 import asyncio
-from typing import Optional, Dict, Any, List
+from typing import Optional, Any, List
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build

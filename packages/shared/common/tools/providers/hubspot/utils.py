@@ -1,6 +1,5 @@
 """Utility functions for HubSpot integration."""
 
-import asyncio
 import httpx
 from typing import Optional, Dict, Any
 from common.integration import get_token

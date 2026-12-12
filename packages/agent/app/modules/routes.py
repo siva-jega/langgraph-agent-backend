@@ -1,8 +1,6 @@
 """Single router for all modules. Add new module routers here."""
 
-import logging
-from pathlib import Path
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 
 from app.modules.agents.route import router as agents_router
 from app.modules.tools import router as tools_router

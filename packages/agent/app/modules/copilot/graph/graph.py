@@ -270,7 +270,6 @@ class Graph:
             callbacks = [UsageMetadataCallbackHandler()]
 
             request_start_time = time.time()
-            first_chat_token_sent = False
 
             try:
                 file_ids = additional_params.get("fileIds", [])

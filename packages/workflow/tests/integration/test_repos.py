@@ -4,14 +4,12 @@ Require a live Postgres database (use -m integration to select).
 """
 import json
 import pytest
-import pytest_asyncio
 from uuid import uuid4
 
 from tests.integration.factories import (
     make_workflow,
     make_node,
     make_edge,
-    make_run,
 )
 
 
@@ -40,9 +38,9 @@ class TestWorkflowRepository:
         ws_id = workspace_seed["workspace_id"]
         wf = await make_workflow(pg_pool, ws_id)
 
-        n1 = await make_node(pg_pool, wf["id"], node_id="n1", label="First")
-        n2 = await make_node(pg_pool, wf["id"], node_id="n2", label="Second")
-        n3 = await make_node(pg_pool, wf["id"], node_id="n3", label="Third")
+        await make_node(pg_pool, wf["id"], node_id="n1", label="First")
+        await make_node(pg_pool, wf["id"], node_id="n2", label="Second")
+        await make_node(pg_pool, wf["id"], node_id="n3", label="Third")
 
         nodes = await workflow_repo.get_nodes(wf["id"])
 
@@ -166,7 +164,7 @@ class TestRunRepository:
 
         step_a = await run_repo.create_run_step(run["id"], "node-a")
         step_b = await run_repo.create_run_step(run["id"], "node-b")
-        step_c = await run_repo.create_run_step(run["id"], "node-c")
+        await run_repo.create_run_step(run["id"], "node-c")
 
         from datetime import datetime, timedelta, timezone
         now = datetime.now(timezone.utc).replace(tzinfo=None)

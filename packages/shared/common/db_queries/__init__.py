@@ -1,6 +1,5 @@
 """SQL queries for database operations. Load queries from .sql files."""
 
-import os
 from pathlib import Path
 
 _QUERIES_DIR = Path(__file__).parent

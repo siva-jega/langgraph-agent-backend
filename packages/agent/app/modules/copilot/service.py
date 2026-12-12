@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, Dict, List, Optional, AsyncGenerator
+from typing import Any, List, AsyncGenerator
 from app.modules.common import get_usage
 from app.modules.copilot.graph import get_agent
 from app.modules.copilot.utils import create_chat_title
@@ -123,7 +123,7 @@ async def process_chat_request(
 
         # Save conversation after streaming is complete
         if message and assistant_content:
-            logger.info(f"Saving conversation")
+            logger.info("Saving conversation")
             try:
                 db_success = await _repo.save_conversation(
                     chatId,

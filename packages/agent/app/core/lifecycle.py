@@ -16,7 +16,6 @@ from app.modules.agents.graph import init_agent
 from app.modules.channels.consumers import start_consumer, stop_consumer
 from app.modules.channels.ai import init_channel_runtime
 from app.modules.copilot.graph import init_copilot
-from app.modules.channels.consumers import start_consumer as start_subscriber, stop_consumer as stop_subscriber
 from app.modules.ops.service import MilvusWarmupService
 from app.core.config import app_settings, memory_saver
 from common.infrastructure.redis import (

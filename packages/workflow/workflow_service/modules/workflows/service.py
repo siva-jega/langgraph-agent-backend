@@ -5,7 +5,6 @@ from fastapi import HTTPException
 
 from workflow_service.modules.workflows.models import (
     EdgeResponse,
-    NodeCategory,
     NodeResponse,
     PaginatedResponse,
     WorkflowListItem,

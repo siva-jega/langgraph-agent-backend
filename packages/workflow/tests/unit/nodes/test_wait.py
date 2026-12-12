@@ -8,7 +8,6 @@ import pytest
 
 from workflow_service.engine.nodes.wait import (
     WaitStepExecutor,
-    MAX_WAIT_SECONDS,
     PAUSE_THRESHOLD_SECONDS,
     PauseRequired,
 )

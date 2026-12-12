@@ -9,7 +9,7 @@ from common.modules.token import TokenResponse
 from common.modules.retrieval import RetrievalResponse
 from common.llm_utils import apply_openai_service_tier
 from common.project_settings import project_settings
-from .models import ShopifyProduct, ProductRelevanceScore, ProductValidationResult, QueryTranslation
+from .models import ShopifyProduct, ProductValidationResult, QueryTranslation
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
 import logging
@@ -297,7 +297,7 @@ def parse_decimal128(decimal_obj):
         return None
 
     digits = decimal_obj["d"]
-    exponent = decimal_obj.get("e", 0)
+    decimal_obj.get("e", 0)
     sign = decimal_obj.get("s", 1)
 
     # Handle different Decimal128 formats
@@ -476,7 +476,7 @@ def process_retrieved_products(
         try:
             # Handle empty or None text
             if not node.text or not node.text.strip():
-                logger.warning(f"Skipping node with empty text")
+                logger.warning("Skipping node with empty text")
                 continue
 
             # Try to parse the JSON text from the retrieval response

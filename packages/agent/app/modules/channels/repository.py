@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import Any
 from typing import Optional
 
-from app.core.types import MessageRole
 from common.infrastructure.postgres import get_pg
 from app.modules.agents.repository import AgentsRepository
 from app.modules.channels.schemas import NormalizedInboundMessage

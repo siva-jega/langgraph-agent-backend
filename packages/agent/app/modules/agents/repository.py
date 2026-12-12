@@ -1,8 +1,7 @@
 import json
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
-import asyncpg
 
 from app.core.config import app_settings
 from app.core.types import MessageRole

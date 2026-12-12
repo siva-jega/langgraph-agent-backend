@@ -1,5 +1,4 @@
 """WooCommerce provider utils: credentials, REST API client, AI product validation, process_retrieved_products."""
-import base64
 import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
@@ -13,7 +12,6 @@ from common.project_settings import project_settings
 from common.db_queries import load_query
 from common.infrastructure import get_pg
 from common.modules.retrieval import RetrievalResponse
-from common.modules.token import TokenResponse
 from common.integration import get_token
 from common.modules.token.encryption import TokenEncryption
 from common.tools.providers.woocommerce.models import (

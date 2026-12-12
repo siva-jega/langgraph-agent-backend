@@ -7,7 +7,6 @@ from typing import Any
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
-from common.project_settings import project_settings
 from common.integration import get_token
 
 logger = logging.getLogger(__name__)

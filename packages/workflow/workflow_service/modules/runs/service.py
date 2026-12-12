@@ -1,11 +1,8 @@
-import json
 import logging
 from uuid import uuid4
 
 from fastapi import HTTPException
 
-from common.infrastructure.redis import get_redis
-from workflow_service.core.config import app_settings
 from workflow_service.modules.runs.models import (
     ManualTriggerRequest,
     RunDetailResponse,
@@ -15,6 +12,7 @@ from workflow_service.modules.runs.models import (
 from workflow_service.modules.runs.repository import RunRepository
 from workflow_service.modules.workflows.models import PaginatedResponse
 from workflow_service.modules.workflows.repository import WorkflowRepository
+from workflow_service.engine.queue import enqueue_run
 
 logger = logging.getLogger(__name__)
 
@@ -121,11 +119,7 @@ async def manual_trigger(
     run_id = str(run["id"])
 
     try:
-        redis = get_redis()
-        await redis.lpush(
-            app_settings.WORKFLOW_QUEUE_KEY,
-            json.dumps({"workflowRunId": run_id, "workflowId": workflow_id}),
-        )
+        await enqueue_run(run_id, workflow_id)
     except Exception as exc:
         logger.exception("Failed to enqueue workflow run %s", run_id)
         await _run_repo.update_status(
@@ -169,11 +163,7 @@ async def retry_run(workflow_id: str, workspace_id: str, run_id: str) -> dict:
 
     retry_id = str(retry["id"])
     try:
-        redis = get_redis()
-        await redis.lpush(
-            app_settings.WORKFLOW_QUEUE_KEY,
-            json.dumps({"workflowRunId": retry_id, "workflowId": workflow_id}),
-        )
+        await enqueue_run(retry_id, workflow_id)
     except Exception as exc:
         logger.exception("Failed to enqueue retry run %s", retry_id)
         await _run_repo.update_status(

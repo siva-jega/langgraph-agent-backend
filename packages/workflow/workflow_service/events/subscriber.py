@@ -4,11 +4,11 @@ import logging
 
 import redis.asyncio as aioredis
 
-from common.infrastructure.redis import get_redis
 from workflow_service.core.config import app_settings
 from workflow_service.events.trigger_evaluator import TriggerFilterEvaluator
 from workflow_service.modules.nodes.repository import WorkflowNodeRepository
 from workflow_service.modules.runs.repository import RunRepository
+from workflow_service.engine.queue import enqueue_run
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +64,7 @@ async def _handle_conversation_event(event: dict) -> None:
         run_id = str(run["id"])
 
         try:
-            redis = get_redis()
-            await redis.lpush(
-                app_settings.WORKFLOW_QUEUE_KEY,
-                json.dumps({
-                    "workflowRunId": run_id,
-                    "workflowId": workflow_id,
-                }),
-            )
+            await enqueue_run(run_id, workflow_id)
             logger.info(
                 "Enqueued workflow run %s for trigger node %s (conversation %s)",
                 run_id,

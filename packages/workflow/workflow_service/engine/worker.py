@@ -2,12 +2,12 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timezone
-from urllib.parse import urlparse
 
 import aioboto3
 
 from workflow_service.core.config import app_settings
 from workflow_service.engine.dag import DagExecutor
+from workflow_service.engine.queue import sqs_endpoint_url
 from workflow_service.modules.runs.repository import RunRepository
 
 logger = logging.getLogger(__name__)
@@ -50,8 +50,7 @@ async def _run_loop() -> None:
     semaphore = asyncio.Semaphore(concurrency)
     session = aioboto3.Session()
 
-    parsed = urlparse(queue_url)
-    endpoint_url = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme == "http" else None
+    endpoint_url = sqs_endpoint_url(queue_url)
 
     logger.info(
         "Workflow worker started (queue=%s, concurrency=%d, region=%s%s)",

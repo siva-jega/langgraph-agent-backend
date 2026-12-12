@@ -22,15 +22,15 @@ def run_context(monkeypatch):
     return runs, workflows
 
 
-class FakeRedis:
+class FakeQueue:
     def __init__(self, error=None):
         self.error = error
         self.items = []
 
-    async def lpush(self, key, value):
+    async def enqueue_run(self, run_id, workflow_id):
         if self.error:
             raise self.error
-        self.items.append((key, value))
+        self.items.append((run_id, workflow_id))
 
 
 @pytest.mark.asyncio
@@ -44,8 +44,8 @@ async def test_retry_requeues_saved_input_as_a_new_run(monkeypatch, run_context)
         "status": "FAILED",
     }
     runs.create.return_value = {"id": "retry-2"}
-    redis = FakeRedis()
-    monkeypatch.setattr(service, "get_redis", lambda: redis)
+    queue = FakeQueue()
+    monkeypatch.setattr(service, "enqueue_run", queue.enqueue_run)
 
     result = await service.retry_run("workflow-1", "workspace-1", "failed-1")
 
@@ -53,8 +53,7 @@ async def test_retry_requeues_saved_input_as_a_new_run(monkeypatch, run_context)
     assert runs.create.await_args.kwargs["input_data"] == {"customer": "Ada"}
     assert runs.create.await_args.kwargs["trigger_node_id"] == "manual"
     assert runs.create.await_args.kwargs["correlation_id"]
-    assert len(redis.items) == 1
-    assert '"workflowRunId": "retry-2"' in redis.items[0][1]
+    assert queue.items == [("retry-2", "workflow-1")]
 
 
 @pytest.mark.asyncio
@@ -119,7 +118,7 @@ async def test_retry_queue_failure_marks_new_run_failed(monkeypatch, run_context
         "status": "FAILED",
     }
     runs.create.return_value = {"id": "retry-2"}
-    monkeypatch.setattr(service, "get_redis", lambda: FakeRedis(ConnectionError()))
+    monkeypatch.setattr(service, "enqueue_run", FakeQueue(ConnectionError()).enqueue_run)
 
     with pytest.raises(HTTPException) as error:
         await service.retry_run("workflow-1", "workspace-1", "failed-1")
@@ -134,7 +133,7 @@ async def test_manual_trigger_does_not_claim_success_when_queue_is_down(
 ):
     runs, _ = run_context
     runs.create.return_value = {"id": "new-run"}
-    monkeypatch.setattr(service, "get_redis", lambda: FakeRedis(ConnectionError()))
+    monkeypatch.setattr(service, "enqueue_run", FakeQueue(ConnectionError()).enqueue_run)
     request = service.ManualTriggerRequest(inputData={"hello": "world"})
 
     with pytest.raises(HTTPException) as error:

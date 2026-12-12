@@ -1,6 +1,6 @@
 {
   "version": "web_agent_template_v1",
-  "description": "Template-based fixture dataset for hermetic unit tests of the runner. Real evals use web_agent_v1.json against staging agent_ids; this one is for tests only.",
+  "description": "Template-based fixture dataset for hermetic unit tests of the runner. Real evals use web_agent_v1.json against demo agent_ids; this one is for tests only.",
   "cases": [
     {
       "id": "greet-001",

@@ -1,33 +1,73 @@
-version: "3.8"
+# Local stack.
+#   docker compose --profile infra up -d   -> Postgres, Redis and an SQS emulator for `./run.sh`
+#   docker compose --profile infra --profile app up --build -> everything in containers
+x-app-env: &app-env
+  DATABASE_URL: postgresql://postgres:postgres@postgres:5432/support_agent
+  CHECKPOINTER_URL: postgresql://postgres:postgres@postgres:5432/support_agent
+  REDIS_URI: redis://redis:6379/0
+  WORKFLOW_QUEUE_URL: http://elasticmq:9324/000000000000/workflow-runs
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+  AWS_REGION: us-east-1
 
 services:
-  agent:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9005"]
-    env_file:
-      - .env
-    ports:
-      - "9005:9005"
+  postgres:
+    image: postgres:16
+    profiles: ["infra"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: support_agent
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://0.0.0.0:9005/health"]
-      interval: 120s
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    profiles: ["infra"]
+    ports: ["6379:6379"]
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    profiles: ["infra"]
+    ports: ["9324:9324"]
+    volumes: ["./docker/elasticmq.conf:/opt/elasticmq.conf:ro"]
+
+  agent:
+    profiles: ["app"]
+    build: .
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9005"]
+    env_file: [.env]
+    environment: *app-env
+    ports: ["9005:9005"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9005/health"]
+      interval: 30s
       timeout: 3s
     restart: unless-stopped
 
   workflow:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    profiles: ["app"]
+    build: .
     command: ["uvicorn", "workflow_service.main:app", "--host", "0.0.0.0", "--port", "9006"]
-    env_file:
-      - .env
-    ports:
-      - "9006:9006"
+    env_file: [.env]
+    environment: *app-env
+    ports: ["9006:9006"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+      elasticmq: {condition: service_started}
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://0.0.0.0:9006/health"]
-      interval: 120s
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9006/health"]
+      interval: 30s
       timeout: 3s
     restart: unless-stopped
-    
+
+volumes:
+  pgdata:

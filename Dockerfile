@@ -21,7 +21,6 @@ COPY packages/workflow /app/packages/workflow
 
 RUN uv venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
-RUN uv lock --upgrade-package tools || true
 RUN uv sync --frozen --package agent-service --package workflow-service --no-install-package milvus-lite
 
 FROM public.ecr.aws/docker/library/python:3.12-slim AS prod

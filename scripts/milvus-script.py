@@ -1,5 +1,4 @@
 import os
-import uuid
 
 from pymilvus import (Collection, CollectionSchema, DataType, FieldSchema,
                       connections, utility)

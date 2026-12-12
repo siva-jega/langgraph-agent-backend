@@ -175,3 +175,6 @@ a.json
 .claude/worktrees/
 .DS_Store
 .serena
+
+# MaxMind GeoLite2 database (download separately; see docs/infrastructure.md)
+*.mmdb

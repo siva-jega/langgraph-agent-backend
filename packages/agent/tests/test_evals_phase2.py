@@ -16,7 +16,6 @@ import pytest
 
 from app.modules.evals.dataset import Case, DatasetError, load_cases
 from app.modules.evals.runner import (
-    DEFAULT_CONFIG_DIR,
     _normalize_tool_calls,
     _scoped_thread_id,
     load_config_template,

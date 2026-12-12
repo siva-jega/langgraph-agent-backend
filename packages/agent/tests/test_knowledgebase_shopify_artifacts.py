@@ -34,7 +34,7 @@ def test_shopify_websites_product_metadata_builds_widget_artifact() -> None:
             "externalId": "gid://shopify/Product/9269863809239",
             "title": "Crystal Multicolor Stone Bracelet",
             "description": "Elegant bracelet",
-            "onlineStoreUrl": "https://salty.co.in/products/crystal-multicolor-stone-bracelet-pack-of-1",
+            "onlineStoreUrl": "https://demo-jewelry.example/products/crystal-multicolor-stone-bracelet-pack-of-1",
             "image_url": "https://cdn.shopify.com/product-main.png",
             "image_urls": [
                 "https://cdn.shopify.com/product-main.png",
@@ -69,7 +69,7 @@ def test_shopify_websites_product_metadata_builds_widget_artifact() -> None:
     assert product["name"] == "Crystal Multicolor Stone Bracelet"
     assert (
         product["product_url"]
-        == "https://salty.co.in/products/crystal-multicolor-stone-bracelet-pack-of-1"
+        == "https://demo-jewelry.example/products/crystal-multicolor-stone-bracelet-pack-of-1"
     )
     assert product["images"] == [
         "https://cdn.shopify.com/product-main.png",
@@ -86,12 +86,12 @@ def test_shopify_websites_index_summary_does_not_build_product_artifact() -> Non
     node = _node(
         {
             "website_id": "199118fe-da91-4e11-860b-4dace05cc674",
-            "link": "https://yellownaturals.com",
+            "link": "https://demo-naturals.example",
             "title": "Shopify products index",
             "item_id": "199118fe-da91-4e11-860b-4dace05cc674",
             "connector_type": "SHOPIFY_WEBSITES",
             "shopify_products_summary": {
-                "shop_url": "https://yellownaturals.com",
+                "shop_url": "https://demo-naturals.example",
                 "products_count": 14,
                 "handles": ["hydrate-fun-body-lotion-for-kids"],
             },
@@ -145,7 +145,7 @@ def test_non_product_knowledgebase_metadata_does_not_build_shopify_artifact() ->
     node = _node(
         {
             "website_id": "5b0aeec5-577b-4a2d-a544-e16341c97b9f",
-            "link": "https://quanutrition.com/post-sitemap.xml",
+            "link": "https://demo-nutrition.example/post-sitemap.xml",
             "title": None,
             "item_id": "5b0aeec5-577b-4a2d-a544-e16341c97b9f",
             "connector_type": "tavily",

@@ -431,7 +431,8 @@ async def test_answer_correctness_empty_reply_is_zero() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_default_judges_bundle_lists_five_evaluators() -> None:
+def test_default_judges_bundle_is_rag_triad_plus_trajectory() -> None:
+    """answer_correctness is exported but deliberately left out of the default bundle."""
     judges = default_judges()
     names = [j.__name__ for j in judges]
     assert names == [
@@ -439,7 +440,6 @@ def test_default_judges_bundle_lists_five_evaluators() -> None:
         "faithfulness_evaluator",
         "response_relevancy_evaluator",
         "context_precision_evaluator",
-        "answer_correctness_evaluator",
     ]
 
 

@@ -7,7 +7,6 @@ Covers the invariants that keep auto-tagging safe:
   * classifier output   -> resolved ids attached additively
 """
 
-import pytest
 
 from app.core.config import app_settings
 from app.modules.tag_classification import service as svc

@@ -8,12 +8,22 @@ import pytest
 
 from common.tools.providers.aide.models import CreateCustomerResult, CreateTicketResult
 from common.tools.providers.aide.tools import (
+    build_create_ticket_aide_channel_tool,
     create_lead_aide,
-    create_lead_aide_channel,
     create_ticket_aide,
-    create_ticket_aide_channel,
     get_aide_tools,
 )
+
+_CHANNEL_CONFIG = {
+    "configurable": {
+        "channel": "whatsapp",
+        "user_id": "u1",
+        "agent_id": "f7b69040-4bf8-4592-bad7-c413016a6f22",
+        "chat_id": "379377c6-675a-4a24-b829-4833487aa6de:+15551234567",
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "sender_phone": "+15551234567",
+    }
+}
 
 
 @pytest.mark.asyncio
@@ -26,6 +36,7 @@ class TestCreateTicketAide:
             out = await create_ticket_aide.ainvoke(
                 {
                     "summary": "S",
+                    "reason": "damaged item on arrival",
                     "description": "D",
                     "widget_id": "00000000-0000-4000-8000-000000000001",
                     "chat_id": "00000000-0000-4000-8000-000000000002",
@@ -73,6 +84,7 @@ class TestCreateTicketAide:
             out = await create_ticket_aide.ainvoke(
                 {
                     "summary": "Need help",
+                    "reason": "refund requested for a late delivery",
                     "description": "Details here",
                     "widget_id": "00000000-0000-4000-8000-000000000001",
                     "chat_id": "00000000-0000-4000-8000-000000000002",
@@ -126,6 +138,7 @@ class TestCreateTicketAide:
             out = await create_ticket_aide.ainvoke(
                 {
                     "summary": "S",
+                    "reason": "damaged item on arrival",
                     "description": "D",
                     "widget_id": "00000000-0000-4000-8000-000000000001",
                     "chat_id": "00000000-0000-4000-8000-000000000002",
@@ -195,6 +208,7 @@ class TestCreateTicketAide:
             await create_ticket_aide.ainvoke(
                 {
                     "summary": "Need help",
+                    "reason": "refund requested for a late delivery",
                     "description": "Details here",
                     "widget_id": "00000000-0000-4000-8000-000000000001",
                     "chat_id": "00000000-0000-4000-8000-000000000002",
@@ -217,90 +231,63 @@ class TestCreateTicketAide:
         assert form_fields[0].get("id") == "phone"
 
     async def test_whatsapp_channel_creates_ticket_without_interrupt(self) -> None:
+        tool = build_create_ticket_aide_channel_tool(None)
         with patch(
             "common.tools.providers.aide.tools.create_widget_ticket",
             new_callable=AsyncMock,
-            return_value=CreateTicketResult(
-                success=True,
-                message="ok",
-                ticket_id="tic-meta",
-            ),
-        ) as mock_create:
-            out = await create_ticket_aide_channel.ainvoke(
-                {
-                    "summary": "Need human help",
-                    "description": "Customer wants support",
-                    "requester_name": "Alice",
-                    "requester_email": "alice@example.com",
-                    "reason": "WhatsApp support follow-up requested",
-                },
-                config={
-                    "configurable": {
-                        "channel": "whatsapp",
-                        "user_id": "u1",
-                        "agent_id": "f7b69040-4bf8-4592-bad7-c413016a6f22",
-                        "chat_id": "379377c6-675a-4a24-b829-4833487aa6de:+15551234567",
-                        "session_id": "00000000-0000-4000-8000-000000000002",
-                        "sender_phone": "+15551234567",
-                        "sender_display_name": "Alice",
-                        "whatsapp_phone_number_id": "1107888972403693",
-                    }
-                },
-            )
+            return_value=CreateTicketResult(success=True, message="ok", ticket_id="tic-meta"),
+        ) as mock_create, patch(
+            "common.tools.providers.aide.tools.send_ticket_notifications", new_callable=AsyncMock
+        ):
+            out = await tool.ainvoke({"summary": "Need human help", "reason": "customer asked for a human agent"}, config=_CHANNEL_CONFIG)
 
         mock_create.assert_awaited_once()
-        call_kw = mock_create.await_args.kwargs
-        data = call_kw["data"]
+        data = mock_create.await_args.kwargs["data"]
         assert data["subject"] == "Need human help"
-        assert data["description"] == "Customer wants support"
-        assert data["reason"] == "WhatsApp support follow-up requested"
-        assert data["requesterName"] == "Alice"
-        assert data["requesterPhone"] == "+15551234567"
-        assert data["requesterEmail"] == "alice@example.com"
+        assert data["description"] == "Need human help"  # defaults to the summary
         assert data["channel"] == "whatsapp"
         assert data["chatId"] == "379377c6-675a-4a24-b829-4833487aa6de:+15551234567"
         assert data["sessionId"] == "00000000-0000-4000-8000-000000000002"
+        assert data["requesterPhone"] == "+15551234567"  # pulled from the channel session
         assert out == "ok"
 
-    async def test_whatsapp_channel_persists_llm_supplied_name(self) -> None:
-        """LLM-supplied requester_name is the only source — runtime context is
-        no longer auto-merged in. Phone is still auto-pulled from the runtime."""
+    async def test_channel_tool_maps_configured_form_fields(self) -> None:
+        form_fields = [
+            {"id": "requester_name", "label": "Name", "required": True, "mapsTo": "requesterName"},
+            {"id": "requester_email", "label": "Email", "required": False, "type": "email",
+             "mapsTo": "requesterEmail"},
+        ]
+        tool = build_create_ticket_aide_channel_tool(form_fields)
+        assert {"summary", "requester_name", "requester_email"} <= set(tool.args)
+
         with patch(
             "common.tools.providers.aide.tools.create_widget_ticket",
             new_callable=AsyncMock,
-            return_value=CreateTicketResult(
-                success=True,
-                message="ok",
-                ticket_id="tic-meta",
-            ),
-        ) as mock_create:
-            out = await create_ticket_aide_channel.ainvoke(
-                {
-                    "summary": "Need human help",
-                    "description": "Customer wants support",
-                    "requester_name": "Bob",
-                    "requester_email": "bob@example.com",
-                    "reason": "Customer asked for help",
-                },
-                config={
-                    "configurable": {
-                        "channel": "whatsapp",
-                        "user_id": "u1",
-                        "agent_id": "f7b69040-4bf8-4592-bad7-c413016a6f22",
-                        "chat_id": "chat-id",
-                        "session_id": "00000000-0000-4000-8000-000000000002",
-                        "sender_phone": "+15551234567",
-                        "whatsapp_phone_number_id": "1107888972403693",
-                    }
-                },
+            return_value=CreateTicketResult(success=True, message="ok", ticket_id="tic-meta"),
+        ) as mock_create, patch(
+            "common.tools.providers.aide.tools.send_ticket_notifications", new_callable=AsyncMock
+        ):
+            await tool.ainvoke(
+                {"summary": "Refund", "reason": "refund for damaged item", "requester_name": "Bob",
+                 "requester_email": "bob@example.com"},
+                config=_CHANNEL_CONFIG,
             )
 
         data = mock_create.await_args.kwargs["data"]
-        assert data["reason"] == "Customer asked for help"
         assert data["requesterName"] == "Bob"
-        assert data["requesterPhone"] == "+15551234567"
         assert data["requesterEmail"] == "bob@example.com"
-        assert out == "ok"
+
+    async def test_channel_tool_requires_configured_required_fields(self) -> None:
+        tool = build_create_ticket_aide_channel_tool(
+            [{"id": "requester_name", "label": "Name", "required": True}]
+        )
+        with patch(
+            "common.tools.providers.aide.tools.create_widget_ticket", new_callable=AsyncMock
+        ) as mock_create:
+            out = await tool.ainvoke({"summary": "Refund", "reason": "refund for damaged item", "requester_name": ""}, config=_CHANNEL_CONFIG)
+
+        mock_create.assert_not_awaited()
+        assert "Missing required field: Name" in out
 
 
 @pytest.mark.asyncio

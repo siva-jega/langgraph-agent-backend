@@ -101,7 +101,8 @@ def test_skills_section_uses_channel_tool_names() -> None:
     prompt = build_channel_base_prompt(
         prompt_params, customer_ctx=build_customer_context(_make_inbound())
     )
-    for variant in CHANNEL_SKILL_MAP.values():
+    for web_name in ("create_lead_aide", "create_ticket_aide", "human_handoff_trigger"):
+        variant = CHANNEL_SKILL_MAP[web_name]
         assert f"`{variant}`" in prompt, f"expected `{variant}` in prompt"
     # Old (interrupt-style) names must not be advertised as bound tools.
     assert "`create_lead_aide`)" not in prompt
@@ -109,21 +110,20 @@ def test_skills_section_uses_channel_tool_names() -> None:
     assert "`human_handoff_trigger`)" not in prompt
 
 
-def test_skills_section_lists_required_fields_for_channel_variants() -> None:
-    prompt = build_channel_base_prompt(
+def test_skills_section_fields_come_from_workspace_config() -> None:
+    """Ticket/lead fields are no longer hard-coded: the prompt lists only what the
+    workspace configured in form.fields (plus the derived `summary`)."""
+    unconfigured = build_channel_base_prompt(
         {
             "persona": {"personaName": "Riley"},
             "skills": [{"id": "s1", "toolName": "create_ticket_aide", "name": "Ticket"}],
         },
         customer_ctx=build_customer_context(_make_inbound()),
     )
-    assert "You must supply" in prompt
-    assert "summary" in prompt
-    assert "requester_name" in prompt
-    assert "requester_email" in prompt
-    # priority and status were removed from the LLM surface — they default in
-    # the backend (MEDIUM / OPEN). The LLM should no longer be prompted for them.
-    assert "priority" not in prompt or "human_handoff" in prompt
+    assert "`summary`" in unconfigured
+    assert "requester_email" not in unconfigured
+    # priority and status default in the backend (MEDIUM / OPEN); never prompted.
+    assert "priority" not in unconfigured
 
 
 def test_skills_section_shows_confirmation_rule_for_write_skills() -> None:
@@ -140,9 +140,8 @@ def test_skills_section_shows_confirmation_rule_for_write_skills() -> None:
         customer_ctx=build_customer_context(_make_inbound()),
     )
     assert "Confirmation rule for write-skills" in prompt
-    assert "even if the value already appears earlier in the conversation" in prompt
-    # Per-skill hint also instructs explicit confirmation.
-    assert "Confirm each of these explicitly with the user" in prompt
+    assert "read back each collected required value" in prompt
+    assert "Only call the tool after the user has confirmed" in prompt
 
 
 def test_skills_section_omits_confirmation_rule_without_write_skills() -> None:

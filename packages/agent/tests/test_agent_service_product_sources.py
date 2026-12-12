@@ -12,8 +12,8 @@ def test_extract_products_from_kb_backed_shopify_source() -> None:
                 "data": [
                     {
                         "id": "gid://shopify/Product/123",
-                        "name": "Idika Handmade Diary",
-                        "product_url": "https://idikagoa.in/products/idika-handmade-diary",
+                        "name": "Handmade Leather Diary",
+                        "product_url": "https://demo-crafts.example/products/handmade-leather-diary",
                         "price_range": "INR 270.00",
                         "image_url": "https://cdn.shopify.com/diary.png",
                     }
@@ -25,8 +25,8 @@ def test_extract_products_from_kb_backed_shopify_source() -> None:
     assert products == [
         {
             "id": "gid://shopify/Product/123",
-            "name": "Idika Handmade Diary",
-            "product_url": "https://idikagoa.in/products/idika-handmade-diary",
+            "name": "Handmade Leather Diary",
+            "product_url": "https://demo-crafts.example/products/handmade-leather-diary",
             "price_range": "INR 270.00",
             "image_url": "https://cdn.shopify.com/diary.png",
         }

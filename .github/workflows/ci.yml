@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      LANGSMITH_TRACING: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install workspace
+        run: uv sync --all-packages --locked
+      - name: Lint
+        uses: astral-sh/ruff-action@v3
+      - name: Agent unit tests
+        run: uv run pytest -q -m "not integration"
+      - name: Workflow unit tests
+        working-directory: packages/workflow
+        run: uv run pytest -q -m "not integration"
+      - name: Validate docker compose
+        run: |
+          cp .env.example .env
+          docker compose --profile infra --profile app config -q

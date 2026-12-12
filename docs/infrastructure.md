@@ -21,14 +21,14 @@ shutdown:
 
 ## Postgres
 
-**Client:** `app/infrastructure/postgres.py` — `PostgresClient` wrapping `asyncpg.Pool`
+**Client:** `packages/shared/common/infrastructure/postgres.py` — `PostgresClient` wrapping `asyncpg.Pool`
 
 **Usage:**
 
 ```python
-from app.infrastructure.postgres import get_postgres_client
+from common.infrastructure.postgres import get_pg
 
-pg = get_postgres_client()
+pg = get_pg()
 async with pg.acquire() as conn:
     rows = await conn.fetch("SELECT * FROM ...")
 ```
@@ -42,7 +42,7 @@ async with pg.acquire() as conn:
 - `DATABASE_URL` — application data (agents, chats, messages, credentials)
 - `CHECKPOINTER_URL` — LangGraph conversation state (can be the same DB, different schema)
 
-**Queries** live in `app/db/queries/*.sql` and are loaded as strings at runtime. This keeps SQL readable without an ORM. Key files:
+**Queries** live in `packages/shared/common/db_queries/*.sql` and are loaded as strings at runtime. This keeps SQL readable without an ORM. Key files:
 
 | File | Purpose |
 |---|---|
@@ -57,14 +57,14 @@ async with pg.acquire() as conn:
 
 ## Redis
 
-**Client:** `app/infrastructure/redis.py` — `RedisClient` wrapping `aioredis.Redis`
+**Client:** `packages/shared/common/infrastructure/redis.py` — `RedisClient` wrapping `aioredis.Redis`
 
 **Usage:**
 
 ```python
-from app.infrastructure.redis import get_redis_client
+from common.infrastructure.redis import get_redis
 
-redis = get_redis_client()
+redis = get_redis()
 await redis.set_json("agent:config:abc123", config_dict, ttl=300)
 value = await redis.get_json("agent:config:abc123")
 ```
@@ -85,15 +85,15 @@ value = await redis.get_json("agent:config:abc123")
 
 ## Milvus
 
-**Client:** `app/infrastructure/milvus.py` — `MilvusClient` wrapping `AsyncMilvusClient`
+**Client:** `packages/shared/common/infrastructure/milvus.py` — `MilvusClient` wrapping `AsyncMilvusClient`
 
 **Usage:**
 
 ```python
-from app.infrastructure.milvus import get_milvus_client
+from common.infrastructure.milvus import get_milvus
 
-milvus = get_milvus_client()
-results = await milvus.hybrid_search(collection, dense_vector, sparse_vector, ...)
+milvus = get_milvus()
+hits = await milvus.search_by_embedding_and_entity_and_folder_ids(collection, embedding, entity_ids, folder_ids, top_k=5)
 ```
 
 **Singleton API:**
@@ -122,6 +122,6 @@ results = await milvus.hybrid_search(collection, dense_vector, sparse_vector, ..
 
 ## GeoIP
 
-At startup, `lifecycle.py` loads `app/db/geo/GeoLite2-City.mmdb` (MaxMind binary database) into a `geoip2.database.Reader`. On the first message of a new chat, the client IP is resolved to `(latitude, longitude, country, city)` and stored on the `AgentChats` row.
+At startup, `lifecycle.py` loads `packages/agent/app/db/geo/GeoLite2-City.mmdb` if present (MaxMind GeoLite2, not committed — download it with a free MaxMind account) into a `geoip2.database.Reader`. On the first message of a new chat, the client IP is resolved to `(latitude, longitude, country, city)` and stored on the `AgentChats` row.
 
 No external call is made — the lookup is fully local.

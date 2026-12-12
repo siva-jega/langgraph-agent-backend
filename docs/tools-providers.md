@@ -1,13 +1,13 @@
 # Tool Providers
 
-The tool system is a registry of async functions that the LLM can call during agent execution. Each integration lives in its own directory under `app/tools/providers/`.
+The tool system is a registry of async functions that the LLM can call during agent execution. Each integration lives in its own directory under `packages/shared/common/tools/providers/`.
 
 ## Registry
 
-`app/tools/registry.py` exports a global `Registry` singleton. It is populated at import time — every provider registers itself when the module is first imported.
+`packages/shared/common/tools/registry.py` exports a global `Registry` singleton. It is populated at import time — every provider registers itself when the module is first imported.
 
 ```python
-from app.tools.registry import registry
+from common.tools.registry import registry
 
 registry.get_tools_by_provider("shopify")       # → [Tool, ...]
 registry.get_tool_by_name("shopify_get_order")  # → Tool
@@ -33,7 +33,7 @@ registry.get_tools_metadata_by_provider("shopify")  # → [{"id": ..., "name": .
 | `outlook` | Outlook email (OAuth) |
 | `slack` | Slack messaging |
 | `memory` | Mem0 long-term memory |
-| `aide` | Internal platform integration |
+| `aide` | Built-in helpdesk: create support tickets and sales leads (with human-in-the-loop confirmation on web) |
 | `human_handoff` | Escalate to human agent |
 | `calendly` | Calendly scheduling links |
 | `calcom` | Cal.com booking (OAuth) |
@@ -42,7 +42,7 @@ registry.get_tools_metadata_by_provider("shopify")  # → [{"id": ..., "name": .
 ## Provider directory structure
 
 ```
-app/tools/providers/<slug>/
+packages/shared/common/tools/providers/<slug>/
 ├── __init__.py      # Provider class: get_all(), get_tool_by_name()
 ├── tools.py         # @tool decorated async functions
 ├── models.py        # Pydantic schemas for tool inputs/outputs
@@ -53,7 +53,7 @@ app/tools/providers/<slug>/
 
 ```python
 from langchain_core.tools import tool
-from app.tools.utils.writer import emit_update
+from common.tools.utils.writer import emit_update
 
 @tool(response_format="content_and_artifact")
 async def shopify_get_order(order_id: str, config: RunnableConfig) -> tuple[str, dict]:
@@ -85,12 +85,12 @@ TOOLS_DATA = {
 ### `__init__.py` — provider class
 
 ```python
-from app.tools.providers.shopify.tools import shopify_get_order
+from common.tools.providers.shopify.tools import get_order_status
 
 class ShopifyTools:
     @staticmethod
     def get_all() -> list:
-        return [shopify_get_order]
+        return [get_order_status]
 
     @staticmethod
     def get_tool_by_name(name: str):
@@ -103,27 +103,27 @@ class ShopifyTools:
 For OAuth integrations (Gmail, Google Drive, Outlook, etc.), tools retrieve tokens via the shared token manager:
 
 ```python
-from app.modules.common.token.service import get_access_token
+from common.infrastructure.redis import get_redis
+from common.modules.token.repository import TokenRepository
 
-token = await get_access_token(agent_id, "gmail", config)
+creds = await TokenRepository(get_redis()).get_app_credentials(user_id, app_id, cache_key_name="gmail")
 ```
 
 The token manager:
 1. Checks Redis cache for a valid token
 2. Falls back to Postgres (encrypted, AES)
-3. Refreshes via the NestJS auth service if near expiry
-4. Returns a plaintext access token
+3. Decrypts and caches the credentials for the session
 
 ## Adding a new provider
 
 1. **Create the directory**
 
    ```bash
-   mkdir app/tools/providers/myprovider
-   touch app/tools/providers/myprovider/__init__.py
-   touch app/tools/providers/myprovider/tools.py
-   touch app/tools/providers/myprovider/models.py
-   touch app/tools/providers/myprovider/data.py
+   mkdir packages/shared/common/tools/providers/myprovider
+   touch packages/shared/common/tools/providers/myprovider/__init__.py
+   touch packages/shared/common/tools/providers/myprovider/tools.py
+   touch packages/shared/common/tools/providers/myprovider/models.py
+   touch packages/shared/common/tools/providers/myprovider/data.py
    ```
 
 2. **Implement tools in `tools.py`**
@@ -140,10 +140,10 @@ The token manager:
 
 5. **Register with the global registry**
 
-   In `app/tools/registry.py`, import and register the new provider:
+   In `packages/shared/common/tools/registry.py`, import and register the new provider:
 
    ```python
-   from app.tools.providers.myprovider import MyProviderTools
+   from common.tools.providers.myprovider import MyProviderTools
    registry.register("myprovider", MyProviderTools)
    ```
 

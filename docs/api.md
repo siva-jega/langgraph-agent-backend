@@ -2,7 +2,7 @@
 
 Base URL: `http://<host>:9005`
 
-All protected endpoints expect a Bearer JWT in the `Authorization` header.
+This service is designed to sit behind a dashboard backend or API gateway that authenticates end users; it does not validate user JWTs itself. Internal routes (for example `/api/evals` and ad drafts) require the `x-internal-secret` header to match `NESTJS_INTERNAL_SECRET`.
 
 ---
 
@@ -150,7 +150,7 @@ Internal dashboard copilot. SSE streaming, same event protocol as the agent.
 
 Key differences from the agent endpoint:
 - No conversation persistence (in-memory per request)
-- Langfuse tracing always enabled
+- Intended for authenticated dashboard users (behind the dashboard backend)
 - No domain allowlist check
 
 ---
@@ -201,7 +201,7 @@ All errors return:
 | Status | Meaning |
 |---|---|
 | `400` | Bad request / validation error |
-| `401` | Missing or invalid JWT |
+| `401` | Missing or invalid `x-internal-secret` on an internal route |
 | `403` | Domain not allowed for this agent |
 | `404` | Resource not found |
-| `500` | Internal server error (check Sentry) |
+| `500` | Internal server error (see service logs) |

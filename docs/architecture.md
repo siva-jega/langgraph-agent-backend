@@ -47,31 +47,31 @@ Agent logic is a compiled `StateGraph` (ReAct loop). Using LangGraph means:
 - HITL (Human-in-the-Loop) is a first-class primitive (`interrupt()` / `resume`)
 
 ### Separation of agent and copilot
-The customer-facing agent (`modules/agents/`) persists state across sessions and enforces domain allowlists. The internal copilot (`modules/copilot/`) is ephemeral (MemorySaver), always-traced via Langfuse, and used by dashboard users.
+The customer-facing agent (`modules/agents/`) persists state across sessions and enforces domain allowlists. The internal copilot (`modules/copilot/`) is ephemeral (MemorySaver) and used by dashboard users.
 
 ### Tool registry as a singleton
 All tool providers register at import time. Routes and LangGraph nodes look up tools by slug at runtime, so enabling/disabling integrations per agent is purely a data concern — no code change needed.
 
 ### Raw SQL over ORM
-All database queries are `.sql` files under `app/db/queries/`. This keeps SQL readable and avoids ORM abstraction leaking into business logic. The asyncpg pool is exposed directly.
+All database queries are `.sql` files under `packages/shared/common/db_queries/`. This keeps SQL readable and avoids ORM abstraction leaking into business logic. The asyncpg pool is exposed directly.
 
 ## Module map
 
 | Path | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app factory, CORS, Sentry, OTEL, route mounting |
+| `packages/agent/app/main.py` | FastAPI app factory, CORS, OpenTelemetry, route mounting |
 | `app/core/config.py` | `AppSettings` — single source of truth for all env vars |
 | `app/core/lifecycle.py` | Infrastructure startup/shutdown (Postgres, Redis, Milvus, GeoIP, graphs) |
 | `app/core/types.py` | Shared dataclasses (`AgentStreamResponse`, `MessageRole`, etc.) |
 | `app/core/credits_calculation.py` | Token-count → billable credit conversion |
 | `app/infrastructure/` | Singleton clients: Postgres, Redis, Milvus |
-| `app/db/queries/` | Raw SQL files |
+| `packages/shared/common/db_queries/` | Raw SQL files |
 | `app/modules/agents/` | Customer-facing agent: route, service, repository, LangGraph graph |
 | `app/modules/copilot/` | Internal copilot: route, service, repository, LangGraph graph |
 | `app/modules/tools/` | Tool metadata API (no execution) |
 | `app/modules/common/` | Shared services: retrieval (RAG), OAuth tokens, usage, email |
-| `app/tools/registry.py` | Global `Registry` singleton |
-| `app/tools/providers/<slug>/` | One directory per integration |
+| `packages/shared/common/tools/registry.py` | Global `Registry` singleton |
+| `packages/shared/common/tools/providers/<slug>/` | One directory per integration |
 
 ## Data flow — agent chat request
 
@@ -98,7 +98,6 @@ POST /api/agents/stream
 
 | Concern | Tool |
 |---|---|
-| Errors / crash reports | Sentry (`SENTRY_DSN`) |
-| LLM trace / cost | Langfuse |
+| LLM traces and evals | LangSmith (eval runs and opt-in tracing) |
 | Service instrumentation | OpenTelemetry (FastAPI + asyncpg + requests) |
 | Structured logs | Python `logging` to stdout |

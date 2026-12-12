@@ -1,6 +1,7 @@
 [project]
-name = "ai-backend"
+name = "ecommerce-support-agent"
 version = "0.1.0"
+description = "AI customer-support agent for online stores (LangGraph + FastAPI), with a queue-backed workflow engine"
 requires-python = ">=3.11"
 dependencies = [
     "agent-service",
@@ -53,7 +54,6 @@ source = ["packages/agent/app"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-extend-exclude = ["applied-ai-engineering-starter"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]

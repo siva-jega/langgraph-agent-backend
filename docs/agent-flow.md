@@ -108,7 +108,7 @@ After the stream completes, `service.py` explicitly saves the full conversation 
 
 ## Retry behavior
 
-The service wraps the graph invocation in a retry loop (3 attempts, exponential backoff). On each failure, a `chat_error` SSE event is emitted. After all retries are exhausted, the error is surfaced to the client and logged to Sentry.
+The service wraps the graph invocation in a retry loop (3 attempts, exponential backoff). On each failure, a `chat_error` SSE event is emitted. After all retries are exhausted, the error is surfaced to the client and logged.
 
 ## WhatsApp channel
 

@@ -14,7 +14,7 @@
 This is a **uv workspace** with three packages that share one lockfile:
 
 ```text
-ecommerce-support-agent/
+langgraph-agent-backend/
 ├── packages/
 │   ├── shared/      # library importable as `common.*` (infra clients, tools, SQL)
 │   ├── agent/       # agent service — FastAPI on port 9005
@@ -27,9 +27,9 @@ ecommerce-support-agent/
 ## 1. Install
 
 ```bash
-git clone https://github.com/siva-jega/ecommerce-support-agent
-cd ecommerce-support-agent
-uv sync --all-packages          # creates .venv with all three packages and dev tools
+git clone https://github.com/siva-jega/langgraph-agent-backend
+cd langgraph-agent-backend
+uv sync --locked --all-packages          # creates .venv with all three packages and dev tools
 ```
 
 ## 2. Configure

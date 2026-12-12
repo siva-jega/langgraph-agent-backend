@@ -1,6 +1,6 @@
 # E-commerce Support Agent
 
-[![ci](https://github.com/siva-jega/ecommerce-support-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/siva-jega/ecommerce-support-agent/actions/workflows/ci.yml)
+[![ci](https://github.com/siva-jega/langgraph-agent-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/siva-jega/langgraph-agent-backend/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![LangGraph](https://img.shields.io/badge/LangGraph-agents-1C3C3C)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688)
@@ -53,13 +53,23 @@ flowchart LR
 
 More detail: [architecture](docs/architecture.md) · [agent flow](docs/agent-flow.md) · [tools](docs/tools-providers.md) · [infrastructure](docs/infrastructure.md) · [API](docs/api.md) · [deployment](docs/deployment.md)
 
+## Run the offline tests
+
+To inspect the agent without connecting a store or paying for model calls, install [uv](https://github.com/astral-sh/uv) and run the two unit suites from the repository root. The [readiness tests](packages/agent/tests/test_readiness.py) show how the service handles unavailable dependencies.
+
+```bash
+uv sync --locked --all-packages
+uv run pytest -q -m "not integration"
+(cd packages/workflow && uv run pytest -q -m "not integration")
+```
+
 ## Quick start
 
 Requirements: Python 3.11+, [uv](https://github.com/astral-sh/uv), Docker.
 
 ```bash
-git clone https://github.com/siva-jega/ecommerce-support-agent && cd ecommerce-support-agent
-uv sync --all-packages                       # install all workspace packages
+git clone https://github.com/siva-jega/langgraph-agent-backend && cd langgraph-agent-backend
+uv sync --locked --all-packages                       # install all workspace packages
 cp .env.example .env                         # add OPENAI_API_KEY to chat; defaults target the local stack
 docker compose --profile infra up -d         # Postgres, Redis, ElasticMQ (SQS)
 ./run.sh                                     # workflow service :9006 in background, agent :9005
@@ -79,15 +89,9 @@ OK   /ready   HTTP 200
 
 API docs: <http://127.0.0.1:9005/docs>. The full walkthrough, including Milvus and running everything in containers, is in [docs/setup.md](docs/setup.md).
 
-## Tests
+## Continuous integration
 
-```bash
-uvx ruff check .
-uv run pytest -m "not integration"                             # agent: 271 tests
-(cd packages/workflow && uv run pytest -m "not integration")   # workflow: 209 tests
-```
-
-The unit tests mock every external service, so they run offline in a few seconds. CI runs lint, both suites and a compose-file check on every push.
+[GitHub Actions](.github/workflows/ci.yml) runs Ruff, both offline suites and a Compose configuration check on each push to main and on pull requests. Live storefront and model integrations require separate credentials.
 
 ## Repository layout
 

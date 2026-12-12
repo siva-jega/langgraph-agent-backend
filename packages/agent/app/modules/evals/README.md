@@ -1,158 +1,44 @@
-# Web agent evals
+# Web agent evaluations
 
-End-to-end evaluation harness for the web agent (`app/modules/agents/`).
-Scores each run on five dimensions and pushes the experiment to LangSmith.
+Use the [evaluation CLI](cli.py) and [runner](runner.py) to compare tool selection and response quality across agent versions. Start at the repository root after the [workspace setup](../../../../../docs/setup.md).
 
-See [`/EVAL_PLAN.md`](../../../../../EVAL_PLAN.md) at the repo root for the
-full phased plan and design rationale. This README is the day-to-day operator
-guide.
+## Validate the sample offline
 
----
+```bash
+uv run python -m app.modules.evals.cli upload-dataset --dry-run \
+  --name web_agent_v1 --path packages/agent/eval/datasets/web_agent_v1.json
+```
+
+This reads the local examples and checks their schema. It requires no LangSmith upload or model call. Use the [sample cases](../../../eval/datasets/web_agent_v1.json) to inspect the inputs.
 
 ## What gets measured
 
-Three quality dimensions, five evaluators:
+The [default bundle](judges/__init__.py) runs four evaluators. Three use model judgments and one compares tool calls programmatically.
 
-| Dimension | Evaluator | Source |
-|---|---|---|
-| **Answer quality** | `faithfulness` | RAGAS `Faithfulness` — every claim grounded in retrieved context |
-| **Answer quality** | `response_relevancy` | RAGAS `ResponseRelevancy` — reply addresses the user's query |
-| **Answer quality** | `answer_correctness` | LLM judge — reply satisfies the per-case `golden_reply` rubric |
-| **Retrieval quality** | `context_precision` | RAGAS `LLMContextPrecisionWithoutReference` — retrieved chunks were useful |
-| **Retrieval quality** | `trajectory` | Programmatic — actual tools match `expected_tools` |
-| **Prompt quality** | (aggregate) | Mean of the above, grouped by `prompt_builder_version` in LangSmith |
+| Evaluator | What it measures |
+| --- | --- |
+| `faithfulness` | Whether the retrieved evidence supports the reply |
+| `response_relevancy` | Whether the answer addresses the question |
+| `context_precision` | Whether the retrieved chunks were useful |
+| `trajectory` | How the tool calls compare with the expected tools |
 
-All five run per case. Each appears as a `feedback` on the LangSmith experiment
-and rolls up into per-experiment averages.
+Use `--routing-only` for trajectory scoring alone. An optional [answer correctness judge](judges/llm.py) can score a case against its `golden_reply` rubric. It is excluded from the default bundle.
 
----
+## Run an experiment in staging
 
-## One-time setup
+Use an isolated test store and synthetic cases. Live runs require your own model and LangSmith credentials and may incur charges. Keep credentials outside Git. Enable `stub_write_tools` for cases that exercise write actions.
 
-### 1. Staging eval account
-
-Create a dedicated user account `evals@example.invalid` (or similar) in the
-staging workspace. That user owns the eval agents:
-
-1. Sign up via the normal flow.
-2. Create one agent per "persona shape" you want to benchmark. The two
-   reference agents the bundled dataset uses are:
-   - **shopify_kb_aide** — Shopify + KB + lead/ticket/handoff skills
-   - **shopify_only** — Shopify only, no KB or aide
-3. For each agent, configure persona, attach KB documents, connect Shopify
-   (sandbox store), and add the skills exactly as a production agent would.
-4. Record each agent's `agent_id` (visible in the URL after creation).
-
-### 2. Update the dataset
-
-Open `packages/agent/eval/datasets/web_agent_v1.json` and replace the
-`REPLACE_WITH_STAGING_AGENT_ID_*` placeholders with the real uuids from step 1.
-
-### 3. Environment variables
-
-Add to your staging deployment env (and your local `.env` for CLI use):
+1. Set up a test agent and its tools in your staging environment. Use a copy of the dataset and replace the example agent IDs with your own.
+2. Configure `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, the model provider and the staging database. See the [setup guide](../../../../../docs/setup.md).
+3. Validate the edited file with `--dry-run`. To upload, repeat the command without that flag. The [uploader](dataset.py) matches existing examples by case ID.
+4. Run the experiment and inspect the LangSmith comparison view.
 
 ```bash
-LANGSMITH_API_KEY=ls__yourkey         # from smith.langchain.com → settings
-LANGSMITH_PROJECT=web-agent-evals     # canonical project for evals
-DATABASE_URL=postgresql://...staging  # for AgentsRepository.get_config
+uv run python -m app.modules.evals.cli run --dataset web_agent_v1 --experiment prompt-review
+uv run python -m app.modules.evals.cli list-runs --dataset web_agent_v1
 ```
 
-The agent service must have these for `POST /api/evals/runs` to work.
-
-### 4. LangSmith projects
-
-In LangSmith (web UI), create two projects:
-
-- `web-agent-evals` — receives every eval run's traces (set as `LANGSMITH_PROJECT`)
-- `web-agent-prod` — reserved for future production tracing (no traffic yet)
-
-Keeping them separate means eval-comparison views aren't polluted by ad-hoc
-trace browsing.
-
-### 5. Upload the dataset
-
-One-time push of the cases to LangSmith:
-
-```bash
-python -m app.modules.evals.cli upload-dataset \
-  --name web_agent_v1 \
-  --path packages/agent/eval/datasets/web_agent_v1.json
-```
-
-Re-running is safe — the upload is idempotent for the dataset, and appends new
-examples on each call.
-
----
-
-## Day-to-day workflows
-
-### Iterating on a prompt change
-
-```bash
-# 1. Edit the prompt
-$EDITOR packages/agent/app/modules/agents/graph/prompt.py
-# (bump PROMPT_BUILDER_VERSION when the change is material)
-
-# 2. Trigger the eval
-python -m app.modules.evals.cli run \
-  --dataset web_agent_v1 \
-  --experiment "$(git branch --show-current)-$(git rev-parse --short HEAD)" \
-  --git-sha "$(git rev-parse HEAD)"
-
-# 3. Open the experiment in LangSmith
-python -m app.modules.evals.cli open "<experiment-name-from-step-2>"
-```
-
-The experiment carries `prompt_builder_version` + `prompt_hash` metadata, so
-the LangSmith comparison view will diff your run against the previous one.
-
-### Triggering from CI / a webhook
-
-`POST /api/evals/runs` is the canonical trigger. Body:
-
-```json
-{
-  "dataset": "web_agent_v1",
-  "experiment_prefix": "ci-${GITHUB_SHA:0:7}",
-  "no_judges": false,
-  "metadata": {"git_sha": "<sha>", "triggered_by": "<user>"}
-}
-```
-
-Headers: `x-internal-secret: <INTERNAL_WEBHOOK_SECRET>`.
-
-Response: `202 Accepted` with `{run_id, dataset, status}`. Poll
-`GET /api/evals/runs/{run_id}` for completion + experiment URL.
-
-The bundled [`.github/workflows/run-eval.yml`](../../../../../.github/workflows/run-eval.yml)
-wraps this in a `workflow_dispatch` job — anyone with repo access can trigger
-an eval from GitHub Actions UI without leaving the browser.
-
-### Triggering from LangSmith UI
-
-LangSmith doesn't natively run experiments against arbitrary backends, but you
-can wire its **Webhook Annotator** feature to hit our endpoint:
-
-1. LangSmith → your project → Settings → Annotation Queues → Add Annotator
-2. Type: **Webhook**
-3. URL: `https://<staging-host>/api/evals/runs`
-4. Headers: `x-internal-secret: <secret>`
-5. Body: `{"dataset": "web_agent_v1", "experiment_prefix": "from-langsmith"}`
-
-A "Run eval" button appears on annotated traces.
-
-### Triggering locally for a quick sanity check
-
-```bash
-# Smoke run — no scoring, just verify traces show up
-python -m app.modules.evals.cli run \
-  --dataset web_agent_v1 \
-  --experiment smoke \
-  --no-judges
-```
-
----
+The [HTTP handler](route.py) supports triggering experiments in a configured deployment. The [repository CI workflow](../../../../../.github/workflows/ci.yml) runs offline tests. It does not upload datasets or start paid evaluations.
 
 ## Reading the LangSmith dashboard
 
@@ -220,7 +106,7 @@ different conversations would conflate their histories.
 Then re-upload:
 
 ```
-python -m app.modules.evals.cli upload-dataset --name web_agent_v1 --path <path>
+uv run python -m app.modules.evals.cli upload-dataset --name web_agent_v1 --path path/to/cases.json
 ```
 
 **Side-effect safety**: for cases that exercise non-interrupt write tools

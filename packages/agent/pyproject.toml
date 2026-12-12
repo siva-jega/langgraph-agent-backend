@@ -1,7 +1,7 @@
 [project]
 name = "agent-service"
 version = "0.1.0"
-description = "Add your description here"
+description = "LangGraph customer support agent with streamed responses, retrieval and approval workflows"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

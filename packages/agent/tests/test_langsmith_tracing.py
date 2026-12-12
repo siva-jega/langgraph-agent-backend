@@ -10,6 +10,9 @@ values, so accidentally wiring them somewhere later won't surprise anyone.
 
 from __future__ import annotations
 
+import os
+from unittest.mock import Mock
+
 import pytest
 
 from app.modules.agents.graph.tracing import (
@@ -17,6 +20,21 @@ from app.modules.agents.graph.tracing import (
     build_trace_metadata,
     langsmith_enabled,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolate_tracing(monkeypatch: pytest.MonkeyPatch):
+    """Use the real tracer with an offline client and restore SDK environment changes."""
+    from langchain_core.tracers import langchain
+
+    monkeypatch.setattr(langchain, "get_client", Mock(return_value=Mock()))
+    for key in (
+        "LANGCHAIN_API_KEY", "LANGSMITH_API_KEY", "LANGCHAIN_PROJECT", "LANGSMITH_PROJECT",
+        "LANGCHAIN_ENDPOINT", "LANGCHAIN_TRACING_V2",
+    ):
+        # Register even absent keys for cleanup after the helper uses setdefault.
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
 
 
 # ---------------------------------------------------------------------------
@@ -82,8 +100,6 @@ def test_enabled_state_propagates_env_for_langchain_sdk(
 ) -> None:
     """LangChain's tracer reads LANGCHAIN_* env vars internally; the helper
     must mirror our settings into those names so the SDK picks them up."""
-    import os
-
     from app.core.config import app_settings
 
     monkeypatch.setattr(app_settings, "LANGSMITH_TRACING", True, raising=False)

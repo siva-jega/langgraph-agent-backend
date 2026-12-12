@@ -68,13 +68,15 @@ def create_app() -> FastAPI:
     from app import otel_utils
     import sys
 
-    import tools
 
     otel_utils.instrument_app(app)
     if otel_utils.is_opentelemetry_enabled():
-        otel_utils.auto_trace_module_functions(sys.modules["common"], recursive=True)
-        otel_utils.auto_trace_module_functions(sys.modules["app"], recursive=True)
-        otel_utils.auto_trace_module_functions(sys.modules["tools"], recursive=True)
+        # Only trace packages that are actually imported; a missing one (e.g. the
+        # optional "tools" package) used to crash startup with KeyError.
+        for package_name in ("common", "app", "tools"):
+            module = sys.modules.get(package_name)
+            if module is not None:
+                otel_utils.auto_trace_module_functions(module, recursive=True)
 
     @app.get("/health")
     @otel_utils.no_trace

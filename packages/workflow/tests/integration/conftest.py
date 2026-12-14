@@ -2,14 +2,14 @@
 Integration test fixtures.
 
 Requires:
-  DATABASE_URL pointing to a _test Postgres database.
-  Prisma migrations must already be applied (run `npx prisma migrate deploy`
-  in user-backend before the first run, or use `test:db:prepare`).
+  DATABASE_URL pointing to a disposable Postgres database ending in _test.
+  Apply tests/integration/fixture.sql or the dashboard migrations first.
 
 Each test gets its own asyncpg pool (function-scoped) so there are no
 event-loop sharing issues with pytest-asyncio >= 1.x.
 """
 import os
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import asyncpg
@@ -32,10 +32,8 @@ from tests.integration.factories import (  # noqa: F401 — re-exported for test
 
 def _db_url() -> str:
     url = os.environ.get("DATABASE_URL", "")
-    assert url, "DATABASE_URL must be set for integration tests"
-    assert "_test" in url, (
-        f"Integration tests require a _test database, got: {url}"
-    )
+    if not urlsplit(url).path.endswith("_test"):
+        raise RuntimeError("Set DATABASE_URL to a database whose name ends in _test")
     return url
 
 
@@ -45,20 +43,24 @@ def _db_url() -> str:
 async def pg_pool():
     """Asyncpg pool per test. Sets the global get_pg() singleton for repos."""
     pool = await asyncpg.create_pool(_db_url(), min_size=1, max_size=3)
-    set_pg(PostgresClient(pool))
-    yield pool
-    clear_pg()
-    await pool.close()
+    try:
+        if not (await pool.fetchval("SELECT current_database()")).endswith("_test"):
+            raise RuntimeError("Connected to a database without the _test suffix")
+        set_pg(PostgresClient(pool))
+        yield pool
+    finally:
+        clear_pg()
+        await pool.close()
 
 
-# ── workspace/user seed (per-test, not truncated between tests) ──────────────
+# ── workspace/user seed ─────────────────────────────────────────────────────
 
 @pytest_asyncio.fixture
 async def workspace_seed(pg_pool):
     """Creates a User + Workspace for the test."""
     user_id = str(uuid4())
     ws_id = str(uuid4())
-    async with pg_pool.acquire() as conn:
+    async with pg_pool.acquire() as conn, conn.transaction():
         await conn.execute(
             """
             INSERT INTO public."User" (id, email, name, "emailVerified", "createdAt", "updatedAt")
@@ -77,36 +79,24 @@ async def workspace_seed(pg_pool):
             "Integration Test Workspace",
             user_id,
         )
-    return {"user_id": user_id, "workspace_id": ws_id}
+    yield {"user_id": user_id, "workspace_id": ws_id}
 
-
-# ── per-test truncate ────────────────────────────────────────────────────────
-
-@pytest_asyncio.fixture(autouse=True)
-async def truncate(pg_pool):
-    """Wipe workflow tables after each integration test."""
-    yield
-    async with pg_pool.acquire() as conn:
+    # Only remove data owned by this test. Other workspaces can share the DB.
+    async with pg_pool.acquire() as conn, conn.transaction():
         await conn.execute(
-            """
-            TRUNCATE
-              public."WorkflowNodeRuns",
-              public."WorkflowRuns",
-              public."WorkflowEdges",
-              public."WorkflowNodes",
-              public."Workflows"
-            CASCADE
-            """
+            'DELETE FROM public."Workflows" WHERE "workspaceId" = $1', ws_id
         )
+        await conn.execute('DELETE FROM public."Workspace" WHERE id = $1', ws_id)
+        await conn.execute('DELETE FROM public."User" WHERE id = $1', user_id)
 
 
 # ── expose repos for tests ────────────────────────────────────────────────────
 
 @pytest.fixture
-def run_repo():
+def run_repo(pg_pool):
     return RunRepository()
 
 
 @pytest.fixture
-def workflow_repo():
+def workflow_repo(pg_pool):
     return WorkflowRepository()

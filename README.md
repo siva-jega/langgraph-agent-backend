@@ -91,7 +91,7 @@ API docs: <http://127.0.0.1:9005/docs>. The full walkthrough, including Milvus a
 
 ## Continuous integration
 
-[GitHub Actions](.github/workflows/ci.yml) runs Ruff, both offline suites and a Compose configuration check on each push to main and on pull requests. Live storefront and model integrations require separate credentials.
+[GitHub Actions](.github/workflows/ci.yml) runs Ruff, both offline suites, workflow integration tests on PostgreSQL 16 and a Compose configuration check on each push to main and on pull requests. [Run the database tests locally](docs/setup.md#workflow-integration-tests). Live storefront and model integrations require separate credentials.
 
 ## Repository layout
 
@@ -115,7 +115,7 @@ docker/         ElasticMQ queue config for local development
 
 - End-user authentication is expected at a gateway or dashboard backend in front of this service. It doesn't validate user JWTs itself.
 - Human handoff and OAuth app credentials rely on a separate dashboard backend (`NESTJS_URL`), which isn't part of this repo. Without it, those features are inactive.
-- The workflow integration tests need that backend's database schema, so CI runs unit tests only.
+- The PostgreSQL tests cover the tables the workflow service uses. Compatibility with the full dashboard schema still needs a separate run against its Prisma migrations.
 
 ## License
 

@@ -8,6 +8,17 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: workflow_test
+          POSTGRES_PASSWORD: workflow_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d workflow_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       LANGSMITH_TRACING: "false"
     steps:
@@ -25,6 +36,13 @@ jobs:
       - name: Workflow unit tests
         working-directory: packages/workflow
         run: uv run pytest -q -m "not integration"
+      - name: Workflow integration tests on PostgreSQL
+        working-directory: packages/workflow
+        env:
+          DATABASE_URL: postgresql://postgres:workflow_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/workflow_test
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/integration/fixture.sql
+          uv run pytest -q tests/integration -m integration
       - name: Validate docker compose
         run: |
           cp .env.example .env

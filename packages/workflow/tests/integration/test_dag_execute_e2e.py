@@ -111,7 +111,7 @@ async def test_golden_path_webhook_http_condition_send_message(pg_pool, workspac
                         "value": {
                             "combinator": "AND",
                             "rules": [
-                                {"left": f"{{{{ ${http_id}.status }}}}", "operator": "equals", "right": "paid"},
+                                {"left": f"{{{{ ${http_id}.output.status }}}}", "operator": "equals", "right": "paid"},
                             ],
                         },
                     }
@@ -125,7 +125,7 @@ async def test_golden_path_webhook_http_condition_send_message(pg_pool, workspac
                 "input_parameters": [
                     {"key": "channel", "value": "GMAIL"},
                     {"key": "to", "value": "customer@example.com"},
-                    {"key": "subject", "value": f"Order {{{{ ${http_id}.orderId }}}} is paid"},
+                    {"key": "subject", "value": f"Order {{{{ ${http_id}.output.orderId }}}} is paid"},
                     {"key": "message", "value": "Your order is confirmed."},
                 ],
             },
@@ -155,11 +155,9 @@ async def test_golden_path_webhook_http_condition_send_message(pg_pool, workspac
     send_input = step_map[send_id].get("inputData")
     if isinstance(send_input, str):
         send_input = json.loads(send_input)
-    if send_input:
-        subject = send_input.get("subject", "")
-        assert "42" in subject, f"Expected orderId in subject, got: {subject}"
-
-    assert fake_email, "expected email to have been sent"
+    assert send_input["subject"] == "Order 42 is paid"
+    assert len(fake_email) == 1
+    assert fake_email[0]["subject"] == "Order 42 is paid"
 
 
 # ── condition false → downstream skipped ─────────────────────────────────────
@@ -206,7 +204,7 @@ async def test_condition_false_branch_downstream_skipped(pg_pool, workspace_seed
                         "key": "conditions",
                         "value": {
                             "combinator": "AND",
-                            "rules": [{"left": f"{{{{ ${http_id}.active }}}}", "operator": "is_true"}],
+                            "rules": [{"left": f"{{{{ ${http_id}.output.active }}}}", "operator": "is_true"}],
                         },
                     }
                 ],
@@ -380,7 +378,7 @@ async def test_2_hop_expression_context_threading(pg_pool, workspace_seed):
                 "category": "ACTION",
                 "label": "Get Profile",
                 "input_parameters": [
-                    {"key": "url", "value": f"https://api.example.com/hop2/{{{{ ${http1_id}.userId }}}}"},
+                    {"key": "url", "value": f"https://api.example.com/hop2/{{{{ ${http1_id}.output.userId }}}}"},
                     {"key": "method", "value": "GET"},
                 ],
             },
@@ -406,9 +404,7 @@ async def test_2_hop_expression_context_threading(pg_pool, workspace_seed):
     http2_input = step_map[http2_id].get("inputData")
     if isinstance(http2_input, str):
         http2_input = json.loads(http2_input)
-    if http2_input:
-        url = http2_input.get("url", "")
-        assert "u-99" in url
+    assert http2_input["url"] == "https://api.example.com/hop2/u-99"
 
 
 # ── no completion email ────────────────────────────────────────────────────────

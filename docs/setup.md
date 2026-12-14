@@ -99,7 +99,21 @@ uv run pytest -m "not integration"                                       # agent
 uvx ruff check .
 ```
 
-The workflow integration tests (`-m integration`) need a `_test` Postgres database with the dashboard backend's schema applied, so CI skips them.
+### Workflow integration tests
+
+CI runs the workflow repository and DAG execution tests on a fresh PostgreSQL 16 instance. The [SQL fixture](../packages/workflow/tests/integration/fixture.sql) defines the subset of public tables and enums these tests use. HTTP and email calls are intercepted. The dashboard owns the full schema and migrations.
+
+With a local Postgres server and the PostgreSQL command-line tools installed, run from the repository root in a shell with database creation privileges.
+
+```bash
+createdb -h 127.0.0.1 -U postgres workflow_test
+export DATABASE_URL=postgresql://postgres@127.0.0.1:5432/workflow_test
+cd packages/workflow
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/integration/fixture.sql
+uv run pytest -q tests/integration -m integration
+```
+
+Use a fresh disposable database ending in `_test`. Apply the fixture once, then repeat the pytest command for later runs. Each test cleans up its own workspace. To check compatibility with the full dashboard schema, prepare a separate disposable database using the dashboard's Prisma migrations and skip the fixture step.
 
 ## Common issues
 

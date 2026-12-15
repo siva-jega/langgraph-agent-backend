@@ -5,11 +5,10 @@ from typing import Optional, Any, List
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
 from common.integration import get_token
+from common.tools.utils.google_api import execute_google_request
 from common.modules.token import TokenResponse
 import logging
-from tenacity import retry, stop_after_attempt, wait_exponential, RetryError
 from .models import CalendarEvent
 
 logger = logging.getLogger(__name__)
@@ -35,40 +34,9 @@ def build_gcalendar_service(access_token: str):
     return build("calendar", "v3", credentials=credentials, cache_discovery=False)
 
 
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=4, max=10),
-    reraise=True,
-)
 async def execute_gcalendar_request(request: Any) -> Any:
-    """Execute Google Calendar API request with retry logic."""
-    async with _semaphore:
-        try:
-            response = request.execute()
-            logger.debug(
-                f"Google Calendar API response received. Type: {type(response)}"
-            )
-            return response
-        except HttpError as e:
-            status = e.resp.status if e.resp else None
-            logger.error(f"Google Calendar API HttpError: status={status}, error={e}")
-            if status in [429, 500, 502, 503, 504]:
-                raise Exception(
-                    f"Google Calendar API server/quota error: {status} - {e}"
-                )
-            if status in [401, 403]:
-                raise ValueError("Google Calendar credentials expired")
-            raise Exception(f"Google Calendar API error: {status} - {e}")
-        except RetryError as e:
-            # Extract underlying exception from RetryError
-            underlying_error = e.last_attempt.exception() if e.last_attempt else e
-            error_msg = f"RetryError after {e.last_attempt.attempt_number if e.last_attempt else 'unknown'} attempts: {underlying_error}"
-            logger.error(f"Google Calendar API RetryError: {error_msg}")
-            raise underlying_error if underlying_error else e
-        except Exception as e:
-            error_msg = f"An unexpected error occurred with Google Calendar API: {type(e).__name__}: {e}"
-            logger.error(error_msg, exc_info=True)
-            raise Exception(error_msg) from e
+    """Execute a Google Calendar API request off the event loop, retrying transient failures."""
+    return await execute_google_request(request, api_name="Google Calendar", semaphore=_semaphore)
 
 
 def process_event(event: dict) -> CalendarEvent:

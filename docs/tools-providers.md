@@ -114,6 +114,16 @@ The token manager:
 2. Falls back to Postgres (encrypted, AES)
 3. Decrypts and caches the credentials for the session
 
+## Google API requests
+
+`google-api-python-client` requests block, so never call `request.execute()` from a tool directly. Pass the request to `execute_google_request` (`common/tools/utils/google_api.py`), as the Gmail, Google Calendar and Google Drive providers do through their `execute_*_request` helpers:
+
+```python
+return await execute_google_request(request, api_name="Gmail", semaphore=_semaphore)
+```
+
+It runs `execute()` in a worker thread and retries only transient failures (429, 5xx, a rate-limited 403, network errors) with backoff. Other errors (400, 401, 403, 404) are raised on the first attempt.
+
 ## Adding a new provider
 
 1. **Create the directory**

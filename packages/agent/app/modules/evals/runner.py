@@ -6,16 +6,15 @@ The runner exposes two seams:
 - ``predict(inputs)`` — pure function that LangSmith will call once per case
   inside ``aevaluate(...)``. Returns ``{"reply", "tool_calls", "retrieved_contexts"}``.
 - ``run_dataset(...)`` — wraps ``aevaluate``, attaches the LangSmith tracer
-  for the duration of the run (Phase 1's helper), and returns the experiment
-  metadata. Phase 3 will add ``evaluators=[...]``; here in Phase 2 the call
-  succeeds without scoring so we can verify traces flow end-to-end.
+  for the duration of the run, and returns the experiment metadata. Scoring
+  uses ``judges.default_judges()`` unless ``evaluators`` is passed;
+  ``evaluators=[]`` gives an unscored smoke run.
 
 History handling: ``Graph.run_non_streaming`` only takes ``input_text`` —
 prior messages come from the LangGraph checkpointer keyed by chat_id, not
 from an arg. For evals we render history into a single labelled preamble so
 the model sees the prior turns. This is a deliberate simplification; if it
-biases scores noticeably we can revisit in Phase 3 by seeding a per-case
-``MemorySaver``.
+biases scores noticeably, seed a per-case ``MemorySaver`` instead.
 """
 
 from __future__ import annotations

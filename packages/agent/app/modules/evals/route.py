@@ -72,7 +72,7 @@ class TriggerEvalBody(BaseModel):
     )
     no_judges: bool = Field(
         default=False,
-        description="Skip RAGAS/programmatic scoring; useful for smoke runs.",
+        description="Skip LLM-judge and programmatic scoring; useful for smoke runs.",
     )
     routing_only: bool = Field(
         default=False,

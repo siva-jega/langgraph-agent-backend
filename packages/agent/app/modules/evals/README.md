@@ -11,6 +11,17 @@ uv run python -m app.modules.evals.cli upload-dataset --dry-run \
 
 This reads the local examples and checks their schema. It requires no LangSmith upload or model call. Use the [sample cases](../../../eval/datasets/web_agent_v1.json) to inspect the inputs.
 
+## Datasets
+
+The [datasets folder](../../../eval/datasets) holds 85 evaluation cases and a five-case fixture for unit tests. The cases use fictional stores and placeholder agent IDs.
+
+| File | Cases | Purpose |
+| --- | --- | --- |
+| `shopify_kb_demo_store_v1.json` | 42 | Knowledge-base and Shopify questions for the RAG judges and trajectory |
+| `skills_routing_v2.json` | 23 | Tool routing only (`--routing-only`) |
+| `web_agent_v1.json` | 20 | General web-agent behaviour, including multi-turn cases |
+| `web_agent_template_v1.json` | 5 | Fixture for runner unit tests; not an evaluation set |
+
 ## What gets measured
 
 The [default bundle](judges/__init__.py) runs four evaluators. Three use model judgments and one compares tool calls programmatically.
@@ -153,7 +164,8 @@ doesn't exist in the staging Postgres. Verify the agent exists and
 service. `langsmith` SDK silently no-ops without it.
 
 **Judge scores all 0.0** — usually an OpenAI auth issue. Check
-`OPENAI_API_KEY` is set; RAGAS judges need it for `gpt-4o`. Check the
+`OPENAI_API_KEY` is set; the LLM judges call OpenAI (model set by
+`JUDGE_MODEL` in [judges/llm.py](judges/llm.py)). Check the
 `comment` field on the failed scores — exceptions are surfaced there.
 
 **Experiment URL wrong** — the URL builder is best-effort and works for
@@ -175,10 +187,11 @@ app/modules/evals/
 ├── runner.py         predict(inputs) + run_dataset() — orchestrates aevaluate
 ├── route.py          POST /evals/runs, GET /evals/runs/{run_id}
 ├── cli.py            python -m app.modules.evals.cli ...
+├── reasoning.py      Optional tool-choice explanation columns (--explain-tool-choice)
 ├── judges/
-│   ├── __init__.py        default_judges() bundle
-│   ├── ragas_adapter.py   SingleTurnSample builder + cached judge LLM/embeddings
-│   ├── llm.py             Faithfulness / ResponseRelevancy / ContextPrecision
+│   ├── __init__.py        default_judges() and routing_judges() bundles
+│   ├── llm.py             Custom LLM judges: faithfulness, response relevancy,
+│   │                      context precision, answer correctness (not RAGAS)
 │   └── programmatic.py    trajectory
 └── README.md         this file
 ```

@@ -171,7 +171,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run = sub.add_parser("run", help="Run a dataset through the agent + judges")
     p_run.add_argument("--dataset", required=True, help="LangSmith dataset name")
     p_run.add_argument("--experiment", default="eval", help="Experiment name prefix")
-    p_run.add_argument("--no-judges", action="store_true", help="Skip RAGAS/programmatic scoring")
+    p_run.add_argument("--no-judges", action="store_true", help="Skip LLM-judge and programmatic scoring")
     p_run.add_argument("--routing-only", action="store_true",
                        help="Score with the trajectory judge alone (tool-routing skill datasets)")
     p_run.add_argument("--preview", action="store_true",

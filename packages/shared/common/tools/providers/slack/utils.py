@@ -2,11 +2,10 @@
 
 import asyncio
 from typing import Optional, Dict, Any
-import requests
 from common.integration import get_token
 from common.modules.token import TokenResponse
+from common.tools.utils.rest_api import execute_rest_request
 import logging
-from tenacity import retry, stop_after_attempt, wait_exponential
 
 logger = logging.getLogger(__name__)
 
@@ -28,41 +27,16 @@ async def get_slack_credentials(user_id: str, connectorId: str | None = None) ->
         return None
 
 
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=4, max=10),
-)
 async def execute_slack_request(
-    method: str, url: str, access_token: str, **kwargs
+    method: str, url: str, access_token: str, **kwargs: Any
 ) -> Any:
-    """Execute Slack API request with retry logic."""
-    async with _semaphore:
-        for attempt in range(3):
-            headers = kwargs.pop("headers", {})
-            headers["Authorization"] = f"Bearer {access_token}"
-            headers["Content-Type"] = "application/json"
-            try:
-                loop = asyncio.get_event_loop()
-                resp = await loop.run_in_executor(
-                    None,
-                    lambda: requests.request(method, url, headers=headers, **kwargs),
-                )
-                if resp.status_code == 401 and attempt < 2:
-                    continue
-                resp.raise_for_status()
-                return resp.json()
-            except Exception as e:
-                if attempt == 2:
-                    if hasattr(e, "response") and e.response.status_code in [
-                        429,
-                        500,
-                        502,
-                        503,
-                        504,
-                    ]:
-                        raise Exception(f"Slack API error: {e.response.status_code}")
-                    raise Exception(f"Slack API error: {str(e)}")
-                await asyncio.sleep(2**attempt)
+    """Execute a Slack API request; transient failures are retried (see ``rest_api``)."""
+    headers = dict(kwargs.pop("headers", None) or {})
+    headers["Authorization"] = f"Bearer {access_token}"
+    headers["Content-Type"] = "application/json"
+    return await execute_rest_request(
+        method, url, api_name="Slack", semaphore=_semaphore, headers=headers, **kwargs
+    )
 
 
 def parse_slack_message(message: Dict[str, Any]):

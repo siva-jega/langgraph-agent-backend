@@ -124,6 +124,18 @@ return await execute_google_request(request, api_name="Gmail", semaphore=_semaph
 
 It runs `execute()` in a worker thread and retries only transient failures (429, 5xx, a rate-limited 403, network errors) with backoff. Other errors (400, 401, 403, 404) are raised on the first attempt.
 
+## REST API requests (`requests`)
+
+Providers that call a JSON REST API with `requests` (Slack, Notion, Outlook) go through `execute_rest_request` (`common/tools/utils/rest_api.py`):
+
+```python
+return await execute_rest_request(
+    method, url, api_name="Slack", semaphore=_semaphore, headers=headers, **kwargs
+)
+```
+
+It runs the request in a worker thread with a default `(10, 30)` second connect/read timeout (pass `timeout=` to change it), retries only 429, 5xx and network errors with backoff, and raises `RestApiError` at once for anything else (400, 401, 403, 404 or a non-JSON body).
+
 ## Adding a new provider
 
 1. **Create the directory**

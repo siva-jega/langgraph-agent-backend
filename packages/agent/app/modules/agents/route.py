@@ -43,6 +43,27 @@ def _get_request_domain(request: Request) -> str:
 _ALWAYS_ALLOWED_DOMAINS = {"localhost"}
 
 
+def _normalize_allowed_domain(entry: str) -> str:
+    """Reduce an allowlist entry to the bare, lowercase hostname it names.
+
+    Entries are stored as typed in the dashboard: either a full origin
+    ("https://shop.example.com/") or a bare host that may carry a port, path,
+    trailing slash, surrounding whitespace or uppercase letters
+    ("Shop.Example.com:8443/store"). The request side is compared by hostname
+    only, so every entry is reduced to its hostname too.
+    """
+    value = entry.strip()
+    if not value:
+        return ""
+    try:
+        # Without "//", urlparse treats a bare host as a path (or "host:port"
+        # as scheme "host"), so give scheme-less entries an empty scheme.
+        hostname = urlparse(value if "://" in value else f"//{value}").hostname
+    except ValueError:
+        hostname = None
+    return hostname or value.lower()
+
+
 def _check_domain_allowed(request_domain: str, allowed_domains: list) -> bool:
     """Return True if the request domain is in the allowed list, or if the list is empty."""
     if request_domain in _ALWAYS_ALLOWED_DOMAINS:
@@ -51,8 +72,9 @@ def _check_domain_allowed(request_domain: str, allowed_domains: list) -> bool:
         return True
     if not request_domain:
         return False
-    normalized = {urlparse(d).hostname or d for d in allowed_domains}
-    return request_domain in normalized
+    normalized = {_normalize_allowed_domain(d) for d in allowed_domains if isinstance(d, str)}
+    normalized.discard("")
+    return request_domain.lower() in normalized
 
 
 @router.post("/stream")

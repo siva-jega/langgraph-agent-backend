@@ -94,6 +94,16 @@ data: {"type":"chat_message","text":" — order #1042 is on its way."}
 data: {"type":"end_of_chat","artifacts":[{"order_id":"1042","status":"shipped"}]}
 ```
 
+**Domain allowlist**
+
+When `isPreview` is `false` and the agent has domains configured, the hostname of
+the request's `Origin` header (or `Referer` when `Origin` is absent) must match one
+of them, otherwise the request is rejected with `401`. Entries are compared by
+hostname only and case-insensitively, so `shop.example.com`,
+`https://shop.example.com/` and `Shop.Example.com:8443/store` are equivalent;
+subdomains are not matched implicitly. `localhost` is always allowed, and an agent
+with no domains accepts any origin.
+
 **HITL flow**
 
 1. Stream returns an `interrupt` event with `interrupt_data`.
@@ -201,7 +211,6 @@ All errors return:
 | Status | Meaning |
 |---|---|
 | `400` | Bad request / validation error |
-| `401` | Missing or invalid `x-internal-secret` on an internal route |
-| `403` | Domain not allowed for this agent |
+| `401` | Missing or invalid `x-internal-secret` on an internal route, or request origin not in the agent's domain allowlist |
 | `404` | Resource not found |
 | `500` | Internal server error (see service logs) |

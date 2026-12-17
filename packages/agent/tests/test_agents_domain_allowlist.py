@@ -60,9 +60,10 @@ def test_missing_request_domain_is_rejected_when_allowlist_is_set() -> None:
     assert _check_domain_allowed("", ["shop.example.com"]) is False
 
 
-def test_malformed_entry_does_not_raise() -> None:
-    assert _normalize_allowed_domain("[::1") == "[::1"
-    assert _check_domain_allowed("shop.example.com", ["[::1", "shop.example.com"]) is True
+@pytest.mark.parametrize("malformed", ["https://[::1", "[::1"])
+def test_malformed_entry_does_not_raise(malformed: str) -> None:
+    assert _normalize_allowed_domain(malformed) == malformed
+    assert _check_domain_allowed("shop.example.com", [malformed, "shop.example.com"]) is True
 
 
 def test_non_string_entries_are_ignored() -> None:

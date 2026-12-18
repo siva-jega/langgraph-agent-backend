@@ -8,6 +8,8 @@ Email calls are intercepted by the `fake_email` fixture.
 Run with: uv run pytest tests/integration -m integration
 """
 import json
+from unittest.mock import AsyncMock
+
 import pytest
 import respx
 import httpx
@@ -467,3 +469,62 @@ async def test_connector_workspace_id_injected(pg_pool, workspace_seed, monkeypa
             nodes_mod.STEP_EXECUTORS["CONNECTOR"] = original
         else:
             del nodes_mod.STEP_EXECUTORS["CONNECTOR"]
+
+
+# ── pause / resume ────────────────────────────────────────────────────────────
+
+@respx.mock
+async def test_resume_after_wait_keeps_branch_and_skipped_errors(pg_pool, workspace_seed, monkeypatch):
+    """Routing decisions made before a WAIT survive being stored in and reloaded from Postgres."""
+    monkeypatch.setattr("workflow_service.engine.dag._schedule_resume", AsyncMock())
+    respx.get("https://api.example.com/flaky").mock(return_value=httpx.Response(500))
+    ok_route = respx.get("https://api.example.com/ok").mock(return_value=httpx.Response(200, json={}))
+
+    def http_node(node_id: str, path: str, **kwargs) -> dict:
+        url = {"key": "url", "value": f"https://api.example.com/{path}"}
+        return {"node_id": node_id, "type": "HTTP_REQUEST", "input_parameters": [url], **kwargs}
+
+    always_true = {"rules": [{"left": "true", "operator": "is_true"}]}
+    wf = await seed_graph(
+        pg_pool,
+        workspace_seed["workspace_id"],
+        nodes=[
+            http_node("flaky", "flaky", error_policy="SKIP"),
+            {
+                "node_id": "cond",
+                "type": "CONDITION",
+                "input_parameters": [{"key": "conditions", "value": always_true}],
+            },
+            {
+                "node_id": "wait",
+                "type": "WAIT",
+                "input_parameters": [{"key": "durationMs", "value": 60_000}],
+            },
+            http_node("yes", "ok"),
+            http_node("no", "ok"),
+        ],
+        edges=[
+            {"source": "flaky", "target": "cond"},
+            {"source": "cond", "target": "wait", "source_handle": "true"},
+            {"source": "cond", "target": "no", "source_handle": "false"},
+            {"source": "wait", "target": "yes"},
+        ],
+        status="ACTIVE",
+    )
+    run = await make_run(pg_pool, wf["id"])
+
+    await DagExecutor().execute(run["id"])
+    assert await run_status(pg_pool, run["id"]) == "PAUSED"
+
+    await DagExecutor().execute(run["id"])
+    assert await run_status(pg_pool, run["id"]) == "COMPLETED"
+
+    steps = await run_steps(pg_pool, run["id"])
+    assert sorted((s["nodeId"], s["status"]) for s in steps) == [
+        ("cond", "COMPLETED"),
+        ("flaky", "SKIPPED"),
+        ("no", "SKIPPED"),
+        ("wait", "COMPLETED"),
+        ("yes", "COMPLETED"),
+    ]
+    assert ok_route.call_count == 1

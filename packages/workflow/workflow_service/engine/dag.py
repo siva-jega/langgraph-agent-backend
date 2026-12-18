@@ -75,9 +75,27 @@ _run_repo = RunRepository()
 _workflow_repo = WorkflowRepository()
 
 
+def _branch_taken(node_type: str, output: Any) -> str | None:
+    """Return the ``sourceHandle`` a finished node routes to, or None if it has no branches.
+
+    CONDITION nodes branch on ``result``; branching CONNECTOR nodes on ``branch``.
+    """
+    if not output or not isinstance(output, dict):
+        return None
+    if node_type == "CONDITION":
+        return str(output.get("result", "true")).lower()
+    if node_type == "CONNECTOR" and output.get("branch"):
+        return str(output["branch"]).lower()
+    return None
+
+
 async def _load_resume_state(run_id: str) -> tuple[dict, set, set]:
     """Reconstruct execution state from existing WorkflowNodeRun records.
-    Returns (context, executed, skipped_nodes) so the DAG loop can skip already-done nodes."""
+    Returns (context, executed, skipped_nodes) so the DAG loop can skip already-done nodes.
+
+    Two kinds of node are stored as SKIPPED. One that failed under a "skip on error"
+    policy has an output and its downstream nodes still run; one on a branch that was
+    not taken has none, and belongs in ``skipped_nodes``."""
     steps = await _run_repo.get_run_steps(run_id)
     context: dict[str, Any] = {}
     executed: set[str] = set()
@@ -85,7 +103,7 @@ async def _load_resume_state(run_id: str) -> tuple[dict, set, set]:
     for step in steps:
         node_id = step["nodeId"]
         status = step.get("status", "")
-        if status == "COMPLETED":
+        if status == "COMPLETED" or (status == "SKIPPED" and step.get("outputData") is not None):
             output_raw = step.get("outputData") or {}
             if isinstance(output_raw, str):
                 try:
@@ -220,6 +238,38 @@ class DagExecutor:
 
         skipped_nodes: set[str] = set()
         executed: set[str] = set()
+
+        def release_targets(source: str, *, active: bool = True) -> None:
+            """Signal the nodes downstream of a finished node and queue those now ready.
+
+            ``active`` is False when the node did not run, so nothing flows through its
+            edges. A target runs if at least one incoming edge was taken, and is skipped
+            only once every incoming edge has signalled and none of them was.
+            """
+            branch = None
+            if active:
+                output = context.get(source, {}).get("output")
+                branch = _branch_taken(node_map[source]["type"], output)
+            if branch is not None:
+                logger.info("[%s]   branch=%s", run_tag, branch)
+            for edge in adjacency.get(source, []):
+                target = edge["targetNodeId"]
+                if target not in in_degree:
+                    continue
+                handle = (edge.get("sourceHandle") or "").lower()
+                if branch is not None and handle and handle != branch:
+                    logger.info(
+                        "[%s]   edge to node=%s not taken (handle='%s' != branch='%s')",
+                        run_tag, target, handle, branch,
+                    )
+                elif active:
+                    active_pred[target] += 1
+                in_degree[target] -= 1
+                if in_degree[target] == 0:
+                    if active_pred[target] == 0:
+                        skipped_nodes.add(target)
+                    queue.append(target)
+
         failed = False
         paused = False
         paused_resume_at: datetime | None = None
@@ -248,17 +298,7 @@ class DagExecutor:
                             status="SKIPPED",
                             completed_at=_utcnow(),
                         )
-                is_skip = node_id in skipped_nodes
-                for edge in adjacency.get(node_id, []):
-                    target = edge["targetNodeId"]
-                    if not is_skip:
-                        active_pred[target] = active_pred.get(target, 0) + 1
-                    if target in in_degree:
-                        in_degree[target] -= 1
-                        if in_degree[target] == 0:
-                            if active_pred.get(target, 0) == 0:
-                                skipped_nodes.add(target)
-                            queue.append(target)
+                release_targets(node_id, active=node_id not in skipped_nodes)
                 continue
 
             node_def = node_map.get(node_id)
@@ -325,15 +365,7 @@ class DagExecutor:
                     context[node_id] = {"output": output}
                     executed.add(node_id)
                     logger.info("[%s] ✓ WAIT resumed, completing node=%s", run_tag, node_id)
-                    for edge in adjacency.get(node_id, []):
-                        target = edge["targetNodeId"]
-                        active_pred[target] = active_pred.get(target, 0) + 1
-                        if target in in_degree:
-                            in_degree[target] -= 1
-                            if in_degree[target] == 0:
-                                if active_pred.get(target, 0) == 0:
-                                    skipped_nodes.add(target)
-                                queue.append(target)
+                    release_targets(node_id)
                     continue
 
             if not run_step:
@@ -381,14 +413,7 @@ class DagExecutor:
                     error_message=f"Unsupported node type: {node_type}",
                     completed_at=_utcnow(),
                 )
-                for edge in adjacency.get(node_id, []):
-                    target = edge["targetNodeId"]
-                    if target in in_degree:
-                        in_degree[target] -= 1
-                        if in_degree[target] == 0:
-                            if active_pred.get(target, 0) == 0:
-                                skipped_nodes.add(target)
-                            queue.append(target)
+                release_targets(node_id, active=False)
                 continue
 
             executor = executor_cls()
@@ -492,45 +517,7 @@ class DagExecutor:
                 context[node_id] = {"output": output}
                 executed.add(node_id)
 
-            outbound = adjacency.get(node_id, [])
-
-            # Branch routing: CONDITION nodes use `result`; branching CONNECTOR nodes use `branch`
-            branch_result = None
-            if node_type == "CONDITION" and output:
-                branch_result = str(output.get("result", "true")).lower()
-            elif node_type == "CONNECTOR" and isinstance(output, dict) and output.get("branch"):
-                branch_result = str(output["branch"]).lower()
-
-            if branch_result is not None:
-                logger.info("[%s]   branch=%s", run_tag, branch_result)
-                for edge in outbound:
-                    target = edge["targetNodeId"]
-                    source_handle = (edge.get("sourceHandle") or "").lower()
-                    edge_skipped = bool(source_handle and source_handle != branch_result)
-                    if edge_skipped:
-                        skipped_nodes.add(target)
-                        logger.info(
-                            "[%s]   skip node=%s (handle='%s' != branch='%s')",
-                            run_tag, target, source_handle, branch_result,
-                        )
-                    else:
-                        active_pred[target] = active_pred.get(target, 0) + 1
-                    if target in in_degree:
-                        in_degree[target] -= 1
-                        if in_degree[target] == 0:
-                            if active_pred.get(target, 0) == 0:
-                                skipped_nodes.add(target)
-                            queue.append(target)
-            else:
-                for edge in outbound:
-                    target = edge["targetNodeId"]
-                    active_pred[target] = active_pred.get(target, 0) + 1
-                    if target in in_degree:
-                        in_degree[target] -= 1
-                        if in_degree[target] == 0:
-                            if active_pred.get(target, 0) == 0:
-                                skipped_nodes.add(target)
-                            queue.append(target)
+            release_targets(node_id)
 
         duration = (_utcnow() - run_start).total_seconds()
         if paused:

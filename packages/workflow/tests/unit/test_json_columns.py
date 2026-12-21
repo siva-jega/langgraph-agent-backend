@@ -12,8 +12,6 @@ import pytest
 from common.infrastructure.postgres import clear_pg, set_pg
 from workflow_service.db.rows import decode_json, row_to_dict
 from workflow_service.modules.runs import service as runs_service
-from workflow_service.modules.triggers import service as triggers_service
-from workflow_service.modules.triggers.models import TriggerCreate
 from workflow_service.modules.workflows import service as workflows_service
 
 NOW = datetime(2026, 1, 1)
@@ -66,17 +64,6 @@ RUN_NODE = {
     "startedAt": None,
     "completedAt": None,
 }
-TRIGGER = {
-    "id": "t-1",
-    "workflowDefinitionId": "wf-1",
-    "type": "WEBHOOK",
-    "configJson": '{"path": "/orders"}',
-    "webhookUrl": None,
-    "agentId": None,
-    "filterJson": '{"channel": "whatsapp"}',
-    "isActive": True,
-    "createdAt": NOW,
-}
 
 
 class FakeConn:
@@ -89,7 +76,6 @@ class FakeConn:
             '"WorkflowEdges"': [],
             '"WorkflowRuns"': [RUN],
             '"WorkflowNodeRuns"': [RUN_NODE],
-            '"WorkflowTrigger"': [TRIGGER],
         }
         self.inserts: list[tuple] = []
 
@@ -171,12 +157,3 @@ async def test_retry_stores_the_input_as_an_object(conn, monkeypatch):
 
     _id, _workflow_id, _trigger_node_id, input_data, _correlation_id = conn.inserts[0]
     assert json.loads(input_data) == ORDER
-
-
-async def test_triggers_decode_config_and_filter(conn):
-    created = await triggers_service.create_trigger("wf-1", "ws-1", TriggerCreate(type="WEBHOOK"))
-    listed = await triggers_service.list_triggers("wf-1", "ws-1")
-
-    for trigger in (created, *listed):
-        assert trigger.configJson == {"path": "/orders"}
-        assert trigger.filterJson == {"channel": "whatsapp"}

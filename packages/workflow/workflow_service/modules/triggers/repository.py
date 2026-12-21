@@ -4,11 +4,8 @@ from typing import Any
 from uuid import uuid4
 
 from common.infrastructure.postgres import get_pg
-from workflow_service.db.rows import row_to_dict
 
 logger = logging.getLogger(__name__)
-
-_TRIGGER_JSON = ("configJson", "filterJson")
 
 
 class TriggerRepository:
@@ -46,7 +43,7 @@ class TriggerRepository:
                 json.dumps(filter_json) if filter_json else None,
                 is_active,
             )
-            return row_to_dict(row, _TRIGGER_JSON) if row else None
+            return dict(row) if row else None
 
     async def list_by_workflow(self, workflow_def_id: str) -> list[dict]:
         pg = get_pg()
@@ -59,7 +56,7 @@ class TriggerRepository:
                 """,
                 workflow_def_id,
             )
-            return [row_to_dict(r, _TRIGGER_JSON) for r in rows]
+            return [dict(r) for r in rows]
 
     async def get_by_id(self, trigger_id: str) -> dict | None:
         pg = get_pg()
@@ -68,7 +65,7 @@ class TriggerRepository:
                 'SELECT * FROM public."WorkflowTrigger" WHERE id = $1',
                 trigger_id,
             )
-            return row_to_dict(row, _TRIGGER_JSON) if row else None
+            return dict(row) if row else None
 
     async def update(
         self, workflow_def_id: str, trigger_id: str, fields: dict[str, Any]
@@ -82,7 +79,7 @@ class TriggerRepository:
                     trigger_id,
                     workflow_def_id,
                 )
-                return row_to_dict(row, _TRIGGER_JSON) if row else None
+                return dict(row) if row else None
 
         set_clauses = []
         params: list[Any] = []
@@ -115,7 +112,7 @@ class TriggerRepository:
         pg = get_pg()
         async with pg.acquire() as conn:
             row = await conn.fetchrow(query, *params)
-            return row_to_dict(row, _TRIGGER_JSON) if row else None
+            return dict(row) if row else None
 
     async def delete(self, workflow_def_id: str, trigger_id: str) -> bool:
         pg = get_pg()
@@ -142,4 +139,4 @@ class TriggerRepository:
                 """,
                 trigger_type,
             )
-            return [row_to_dict(r, _TRIGGER_JSON) for r in rows]
+            return [dict(r) for r in rows]

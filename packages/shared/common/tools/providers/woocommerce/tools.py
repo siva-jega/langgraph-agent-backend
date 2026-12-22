@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
@@ -149,6 +150,30 @@ def _get_wc_connector_id(config: RunnableConfig) -> Optional[str]:
     return wc_app.get("id") if wc_app else None
 
 
+# WooCommerce's REST route is `orders/(?P<id>[\d]+)`; customers usually write the number as "#1234".
+_ORDER_ID_RE = re.compile(r"#?\s*([0-9]+)")
+
+
+def _normalize_order_id(order_id: str) -> Optional[str]:
+    """Return the numeric WooCommerce order ID for `order_id`, or None if it is not one.
+
+    Accepts "1234", "#1234" and surrounding whitespace. Anything else is rejected because the value
+    is placed in the request path, where "#", "?", "/" or ".." would change which endpoint is called.
+    """
+    match = _ORDER_ID_RE.fullmatch(order_id.strip())
+    return match.group(1) if match else None
+
+
+def _billing_email_matches(order: Any, email: str) -> bool:
+    """True if a WC REST API order's billing email equals `email` (case-insensitive)."""
+    wanted = email.strip().lower()
+    if not wanted or not isinstance(order, dict):
+        return False
+    billing = order.get("billing")
+    billing_email = billing.get("email") if isinstance(billing, dict) else None
+    return isinstance(billing_email, str) and billing_email.strip().lower() == wanted
+
+
 def _parse_wc_order(data: Dict[str, Any]) -> WooCommerceOrder:
     """Build a WooCommerceOrder from a WC REST API order dict."""
     status = data.get("status", "")
@@ -181,10 +206,12 @@ async def get_order_status(
 
     Args:
         config: Runtime configuration.
-        order_id: Numeric order ID (e.g. "1234").
-        customer_email: Customer email to look up all their orders.
+        order_id: Numeric order ID, with or without a leading "#" (e.g. "1234" or "#1234").
+        customer_email: Customer email to look up all their orders (exact match on the billing email).
     """
     try:
+        order_id = (order_id or "").strip() or None
+        customer_email = (customer_email or "").strip() or None
         if not order_id and not customer_email:
             return (
                 GetOrderStatusResult(
@@ -193,6 +220,21 @@ async def get_order_status(
                 ),
                 [],
             )
+
+        if order_id:
+            normalized_id = _normalize_order_id(order_id)
+            if normalized_id is None:
+                return (
+                    GetOrderStatusResult(
+                        success=False,
+                        message=(
+                            f"'{order_id}' is not a valid WooCommerce order number. "
+                            "Order numbers contain only digits, for example #1234."
+                        ),
+                    ),
+                    [],
+                )
+            order_id = normalized_id
 
         configurable = config.get("configurable", {})
         user_id = configurable.get("user_id")
@@ -261,7 +303,11 @@ async def get_order_status(
             params={"search": customer_email, "per_page": 20},
         )
 
-        if not data or not isinstance(data, list) or len(data) == 0:
+        # `search` is a substring match across names, addresses and line items, so it also
+        # returns other customers' orders (searching "jo@x.com" matches "mojo@x.com").
+        data = [o for o in data if _billing_email_matches(o, customer_email)] if isinstance(data, list) else []
+
+        if not data:
             return (
                 GetOrderStatusResult(
                     success=False,

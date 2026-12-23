@@ -64,16 +64,8 @@ class ConnectorStepExecutor:
                 f"got provider={provider_slug!r}, action={action_name!r}"
             )
 
-        # Look up the tool
-        tool = registry.get_tool_by_name(action_name)
-        if tool is None:
-            # Try provider-scoped lookup
-            provider_tools = registry.get_tools_by_provider(provider_slug)
-            for t in provider_tools:
-                if t.name == action_name:
-                    tool = t
-                    break
-
+        # Several providers share tool names (e.g. create_ticket), so the provider must be passed.
+        tool = registry.get_tool_by_name(action_name, provider_slug)
         if tool is None:
             raise ValueError(
                 f"Tool '{action_name}' not found in provider '{provider_slug}'. "

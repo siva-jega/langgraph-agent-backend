@@ -75,8 +75,19 @@ class Registry:
         self._providers["dtdc"] = DTDCTools
         self._providers["wareiq"] = WareIQTools
 
-    def get_tool_by_name(self, name: str) -> Optional[Tool]:
-        """Get a tool by name from any provider."""
+    def get_tool_by_name(self, name: str, provider_slug: Optional[str] = None) -> Optional[Tool]:
+        """Get a tool by name, looking in `provider_slug` first when it is given.
+
+        Tool names are only unique within a provider (Shopify and WooCommerce both define
+        `get_order_status`, Zendesk and HubSpot both define `create_ticket`), so pass the slug
+        whenever it is known. Without it, or when that provider has no such tool, the first
+        registered provider with a matching name wins.
+        """
+        preferred = self._providers.get((provider_slug or "").strip().lower())
+        if preferred is not None:
+            tool = preferred.get_tool_by_name(name)
+            if tool:
+                return tool
         for provider in self._providers.values():
             tool = provider.get_tool_by_name(name)
             if tool:

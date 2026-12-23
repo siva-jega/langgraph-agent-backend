@@ -67,7 +67,8 @@ class TokenRepository:
                 return None
 
             result = dict(row)
-            logger.info("Fetched credentials for %s from DB: %s", app_id, result)
+            # Never log the row itself: it holds tokens and API keys.
+            logger.info("Fetched credentials for %s from DB", app_id)
             # Parse JSON fields
             if result.get("credentials") and isinstance(result["credentials"], str):
                 try:
@@ -100,7 +101,7 @@ class TokenRepository:
                 return None
 
             result = dict(row)
-            logger.info("Fetched credentials for slug=%s from DB: %s", slug, result)
+            logger.info("Fetched credentials for slug=%s from DB", slug)
             if result.get("credentials") and isinstance(result["credentials"], str):
                 try:
                     result["credentials"] = json.loads(result["credentials"])

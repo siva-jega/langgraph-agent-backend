@@ -81,7 +81,10 @@ class TokenService:
             for k in _TOKEN_KEYS:
                 if k in data:
                     return data[k]
-            raise ValueError(f"Unexpected refresh response: {resp}")
+            # Name the fields only: this message is logged, and the values can be secrets.
+            raise ValueError(
+                f"Unexpected refresh response: no token in fields {sorted(data)}"
+            )
         except Exception as e:
             logger.error("Refresh token error: %s", e)
             raise ValueError(f"Failed to refresh token: {e}") from e
@@ -101,11 +104,12 @@ class TokenService:
             data = await self._repo.get_app_credentials(
                 user_id, connectorId, connector_name
             )
+            # Never log the credentials themselves: they hold tokens and API keys.
             logger.info(
-                "Fetched credentials for %s/%s from cache/DB: %s",
+                "Credentials for %s/%s in cache/DB: %s",
                 user_id,
                 connector_name,
-                data,
+                "found" if data else "not found",
             )
             if not data:
                 raise ValueError(

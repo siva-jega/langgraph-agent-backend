@@ -189,6 +189,96 @@ async def test_connector_branching_via_branch_output(monkeypatch) -> None:
     assert run_repo.final_step_status("no_node") == "SKIPPED"
 
 
+async def test_join_fed_directly_by_untaken_branch_still_runs(monkeypatch) -> None:
+    """An optional step: cond ─true→ extra → next, cond ─false→ next.
+
+    When the condition is true its "false" edge into ``next`` is not taken, but
+    ``extra`` still leads there, so ``next`` and everything after it must run.
+    """
+
+    class _True:
+        async def execute(self, config, context):
+            return {"result": True}
+
+    nodes = [
+        make_node("t"),
+        make_node("cond", "CONDITION"),
+        make_node("extra", "ACT"),
+        make_node("next", "ACT"),
+        make_node("end", "ACT"),
+    ]
+    edges = [
+        make_edge("t", "cond"),
+        make_edge("cond", "extra", "true"),
+        make_edge("cond", "next", "false"),
+        make_edge("extra", "next"),
+        make_edge("next", "end"),
+    ]
+    run_repo = FakeRunRepo(run=make_run())
+    workflow_repo = FakeWorkflowRepo(nodes=nodes, edges=edges)
+    executor = _patch_dag(
+        monkeypatch, run_repo, workflow_repo,
+        {"WEBHOOK": _OkExecutor, "CONDITION": _True, "ACT": _OkExecutor},
+    )
+
+    await executor.execute("run-1")
+
+    for node_id in ("extra", "next", "end"):
+        assert run_repo.final_step_status(node_id) == "COMPLETED"
+        assert run_repo._nodes_created.count(node_id) == 1
+
+
+async def test_optional_step_skipped_when_condition_false(monkeypatch) -> None:
+    """Same graph as above with the condition false: only the optional step is skipped."""
+
+    class _False:
+        async def execute(self, config, context):
+            return {"result": False}
+
+    nodes = [
+        make_node("t"),
+        make_node("cond", "CONDITION"),
+        make_node("extra", "ACT"),
+        make_node("next", "ACT"),
+    ]
+    edges = [
+        make_edge("t", "cond"),
+        make_edge("cond", "extra", "true"),
+        make_edge("cond", "next", "false"),
+        make_edge("extra", "next"),
+    ]
+    run_repo = FakeRunRepo(run=make_run())
+    workflow_repo = FakeWorkflowRepo(nodes=nodes, edges=edges)
+    executor = _patch_dag(
+        monkeypatch, run_repo, workflow_repo,
+        {"WEBHOOK": _OkExecutor, "CONDITION": _False, "ACT": _OkExecutor},
+    )
+
+    await executor.execute("run-1")
+
+    assert run_repo.final_step_status("extra") == "SKIPPED"
+    assert run_repo.final_step_status("next") == "COMPLETED"
+
+
+async def test_skip_cascades_down_the_whole_untaken_branch(monkeypatch) -> None:
+    class _True:
+        async def execute(self, config, context):
+            return {"result": True}
+
+    nodes = [make_node("cond", "CONDITION"), make_node("no", "ACT"), make_node("no_2", "ACT")]
+    edges = [make_edge("cond", "no", "false"), make_edge("no", "no_2")]
+    run_repo = FakeRunRepo(run=make_run())
+    workflow_repo = FakeWorkflowRepo(nodes=nodes, edges=edges)
+    executor = _patch_dag(
+        monkeypatch, run_repo, workflow_repo, {"CONDITION": _True, "ACT": _OkExecutor},
+    )
+
+    await executor.execute("run-1")
+
+    assert run_repo.final_step_status("no") == "SKIPPED"
+    assert run_repo.final_step_status("no_2") == "SKIPPED"
+
+
 # ── Error policy routing tests ────────────────────────────────────────────────
 
 

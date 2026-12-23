@@ -5,8 +5,12 @@ from typing import Any
 from uuid import uuid4
 
 from common.infrastructure.postgres import get_pg
+from workflow_service.db.rows import row_to_dict
 
 logger = logging.getLogger(__name__)
+
+_RUN_JSON = ("inputData",)
+_RUN_STEP_JSON = ("inputData", "outputData")
 
 
 class RunRepository:
@@ -33,7 +37,7 @@ class RunRepository:
                 json.dumps(input_data) if input_data else None,
                 correlation_id,
             )
-            return dict(row) if row else None
+            return row_to_dict(row, _RUN_JSON) if row else None
 
     async def get_by_id(self, run_id: str) -> dict | None:
         pg = get_pg()
@@ -42,7 +46,7 @@ class RunRepository:
                 'SELECT * FROM public."WorkflowRuns" WHERE id = $1',
                 run_id,
             )
-            return dict(row) if row else None
+            return row_to_dict(row, _RUN_JSON) if row else None
 
     async def list_by_workflow(
         self,
@@ -80,7 +84,7 @@ class RunRepository:
                     limit,
                     offset,
                 )
-            return [dict(r) for r in rows]
+            return [row_to_dict(r, _RUN_JSON) for r in rows]
 
     async def count_by_workflow(
         self, workflow_id: str, status: str | None = None
@@ -132,7 +136,7 @@ class RunRepository:
                 started_at,
                 completed_at,
             )
-            return dict(row) if row else None
+            return row_to_dict(row, _RUN_JSON) if row else None
 
     # ── Run Nodes (was Run Steps) ──────────────────────────────────────────
 
@@ -149,7 +153,7 @@ class RunRepository:
                 run_id,
                 step_id,
             )
-            return dict(row) if row else None
+            return row_to_dict(row, _RUN_STEP_JSON) if row else None
 
     async def update_run_step(
         self,
@@ -209,7 +213,7 @@ class RunRepository:
         pg = get_pg()
         async with pg.acquire() as conn:
             row = await conn.fetchrow(query, *params)
-            return dict(row) if row else None
+            return row_to_dict(row, _RUN_STEP_JSON) if row else None
 
     async def get_run_step_by_node(self, run_id: str, node_id: str) -> dict | None:
         pg = get_pg()
@@ -223,7 +227,7 @@ class RunRepository:
                 run_id,
                 node_id,
             )
-            return dict(row) if row else None
+            return row_to_dict(row, _RUN_STEP_JSON) if row else None
 
     async def get_run_steps(self, run_id: str) -> list[dict]:
         pg = get_pg()
@@ -236,4 +240,4 @@ class RunRepository:
                 """,
                 run_id,
             )
-            return [dict(r) for r in rows]
+            return [row_to_dict(r, _RUN_STEP_JSON) for r in rows]

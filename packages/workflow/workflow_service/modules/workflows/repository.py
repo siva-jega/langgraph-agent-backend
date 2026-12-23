@@ -1,8 +1,11 @@
 import logging
 
 from common.infrastructure.postgres import get_pg
+from workflow_service.db.rows import row_to_dict
 
 logger = logging.getLogger(__name__)
+
+_NODE_JSON = ("config", "inputParameters", "outputParameters")
 
 
 class WorkflowRepository:
@@ -118,7 +121,7 @@ class WorkflowRepository:
                 """,
                 workflow_id,
             )
-            return [dict(r) for r in rows]
+            return [row_to_dict(r, _NODE_JSON) for r in rows]
 
     # ── Edges ──────────────────────────────────────────────────────────────
 

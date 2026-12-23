@@ -30,6 +30,30 @@ _QR_LINE_RE = re.compile(r"\n?QUICK_REPLIES:\s*(.+)$", re.MULTILINE)
 _QR_MAX_COUNT = 13
 _QR_TITLE_MAX = 20
 
+# A link, without any punctuation or emphasis markers that follow it.
+_LINK_RE = re.compile(r"https?://[^\s*]+?(?=[_.,;:!?)\]]*(?:[\s*]|$))")
+_LINK_MARK = "\x00"
+# "**" is never ordinary text, so it goes even when unbalanced. Longer runs stay:
+# "**** 1234" is a masked number.
+_BOLD_RE = re.compile(r"(?<!\*)\*{2,3}(?!\*)")
+# A single "*" or any "_" counts as emphasis only at word edges, so "order_id_12"
+# and "10*12*5 cm" are left alone. ASCII keeps this working for languages written
+# without spaces, where emphasis touches the surrounding words. A link can end in
+# "_", so one right after a link never opens emphasis.
+_STAR_RE = re.compile(r"(?<![A-Za-z0-9*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![A-Za-z0-9*])")
+_UNDERSCORE_RE = re.compile(r"(?<![\w\x00])_{1,3}(?=[^\s_])(.+?)(?<=[^\s_])_{1,3}(?!\w)", re.ASCII)
+
+
+def _strip_emphasis(text: str) -> str:
+    """Remove markdown emphasis markers without altering links."""
+    text = text.replace(_LINK_MARK, "")
+    links = iter(_LINK_RE.findall(text))
+    text = _LINK_RE.sub(_LINK_MARK, text)
+    text = _BOLD_RE.sub("", text)
+    text = _STAR_RE.sub(r"\1", text)
+    text = _UNDERSCORE_RE.sub(r"\1", text)
+    return re.sub(_LINK_MARK, lambda _: next(links), text)
+
 
 class MetaFeedProvider(ChannelProvider):
     """Abstract base for Messenger and Instagram — shared Meta Graph API logic."""
@@ -116,7 +140,7 @@ class MetaFeedProvider(ChannelProvider):
     def format_response(
         self, ai_text: str, inbound: NormalizedInboundMessage, agent_config: Dict[str, Any]
     ) -> str:
-        text = re.sub(r"[\*\_]{1,2}(.*?)[\*\_]{1,2}", r"\1", ai_text)
+        text = _strip_emphasis(ai_text)
         text = re.sub(r"^#+\s+", "", text, flags=re.MULTILINE)
         text = _QR_LINE_RE.sub("", text)
         return text.strip()

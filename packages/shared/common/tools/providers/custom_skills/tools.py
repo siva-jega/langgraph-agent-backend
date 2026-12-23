@@ -137,11 +137,12 @@ def _resolve_registry_tool(tool_registry: Any, app_slug: str, tool_name: str) ->
 
     Older UI stored human titles (e.g. \"Search Gmail Messages\") instead of registry ids
     (`search_messages`). Try exact id first, then match provider metadata `name` or `id`.
+    Both look in `app_slug` first, because several providers share tool names.
     """
-    tc = tool_registry.get_tool_by_name(tool_name)
+    slug = (app_slug or "").strip().lower()
+    tc = tool_registry.get_tool_by_name(tool_name, slug)
     if tc:
         return tc
-    slug = (app_slug or "").strip().lower()
     if not slug:
         return None
     for meta in tool_registry.get_tools_metadata_by_provider(slug):
@@ -151,7 +152,7 @@ def _resolve_registry_tool(tool_registry: Any, app_slug: str, tool_name: str) ->
         display = str(meta.get("name") or "").strip()
         if tool_name == tid or tool_name == display:
             if tid:
-                return tool_registry.get_tool_by_name(tid)
+                return tool_registry.get_tool_by_name(tid, slug)
     return None
 
 

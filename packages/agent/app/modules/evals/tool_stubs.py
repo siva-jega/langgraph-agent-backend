@@ -163,10 +163,10 @@ def stubbed_write_tools(
 
     original_get_tool_by_name = registry.get_tool_by_name
 
-    def patched_get_tool_by_name(name: str):
+    def patched_get_tool_by_name(name: str, provider_slug: str | None = None):
         if name in stub_names:
             return _make_stub(name, captured)
-        return original_get_tool_by_name(name)
+        return original_get_tool_by_name(name, provider_slug)
 
     registry.get_tool_by_name = patched_get_tool_by_name  # type: ignore[assignment]
     try:

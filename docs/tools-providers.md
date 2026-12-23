@@ -10,10 +10,12 @@ The tool system is a registry of async functions that the LLM can call during ag
 from common.tools.registry import registry
 
 registry.get_tools_by_provider("shopify")       # → [Tool, ...]
-registry.get_tool_by_name("shopify_get_order")  # → Tool
+registry.get_tool_by_name("get_order_status", "shopify")  # → Tool
 registry.get_provider_names()                   # → ["shopify", "gmail", ...]
 registry.get_tools_metadata_by_provider("shopify")  # → [{"id": ..., "name": ..., "description": ...}]
 ```
+
+Tool names are only unique within a provider: `get_products` and `get_order_status` exist in both `shopify` and `woocommerce`, and `create_ticket` in both `zendesk` and `hubspot`. Pass the provider slug to `get_tool_by_name` whenever you know it. Without it, the first registered provider wins.
 
 ## Registered providers
 

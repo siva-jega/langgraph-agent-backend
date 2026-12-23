@@ -176,3 +176,65 @@ async def test_unknown_action_raises(monkeypatch) -> None:
             {"provider": "shopify", "action": "nonexistent_action"},
             {},
         )
+
+
+# ── Tool names shared by several providers (real registry, mocked clients) ────
+
+
+async def test_woocommerce_step_queries_woocommerce_not_shopify(monkeypatch) -> None:
+    """Shopify and WooCommerce both define get_order_status; `provider` decides which one runs."""
+    woo = "common.tools.providers.woocommerce.tools"
+    creds = {"store_url": "https://shop.example", "consumer_key": "ck", "consumer_secret": "cs"}
+    woo_request = AsyncMock(return_value={"id": 1234, "number": "1234", "status": "processing"})
+    shopify_creds = AsyncMock(return_value=None)
+    monkeypatch.setattr(f"{woo}.get_woocommerce_credentials", AsyncMock(return_value=creds))
+    monkeypatch.setattr(f"{woo}.make_woocommerce_request", woo_request)
+    monkeypatch.setattr("common.tools.providers.shopify.tools.get_shopify_credentials", shopify_creds)
+
+    result = await ConnectorStepExecutor().execute(
+        {
+            "provider": "woocommerce",
+            "action": "get_order_status",
+            "params": {"order_id": "1234"},
+            "userId": "u-1",
+            "apps": [{"id": "shop-1", "slug": "shopify"}, {"id": "woo-1", "slug": "woocommerce"}],
+        },
+        {},
+    )
+
+    assert woo_request.await_args.kwargs["endpoint"] == "orders/1234"
+    shopify_creds.assert_not_awaited()
+    assert "Found order status for #1234" in result["result"]
+
+
+async def test_hubspot_ticket_step_creates_the_ticket_in_hubspot_not_zendesk(monkeypatch) -> None:
+    """Zendesk and HubSpot both define create_ticket; with both connected the ticket must not go to Zendesk."""
+    hubspot = "common.tools.providers.hubspot.tools"
+    zendesk = "common.tools.providers.zendesk.tools"
+    hubspot_request = AsyncMock(return_value={"id": "hs-1"})
+    zendesk_request = AsyncMock(return_value={"ticket": {"id": 7}})
+    monkeypatch.setattr(f"{hubspot}.get_hubspot_credentials", AsyncMock(return_value=MagicMock(token="hs-token")))
+    monkeypatch.setattr(f"{hubspot}.make_hubspot_request", hubspot_request)
+    zendesk_creds = MagicMock(token="zd-token", metadata={"subdomain": "acme", "email": "ops@example.com"})
+    monkeypatch.setattr(f"{zendesk}.get_zendesk_credentials", AsyncMock(return_value=zendesk_creds))
+    monkeypatch.setattr(f"{zendesk}.make_zendesk_request", zendesk_request)
+
+    await ConnectorStepExecutor().execute(
+        {
+            "provider": "hubspot",
+            "action": "create_ticket",
+            "params": {
+                "user_email": "jo@example.com",
+                "user_name": "Jo",
+                "summary": "Damaged item",
+                "description": "Box arrived crushed",
+            },
+            "userId": "u-1",
+            "apps": [{"id": "zd-1", "slug": "zendesk"}, {"id": "hs-1", "slug": "hubspot"}],
+        },
+        {},
+    )
+
+    zendesk_request.assert_not_awaited()
+    hubspot_request.assert_awaited_once()
+    assert hubspot_request.await_args.kwargs["url"].endswith("/crm/v3/objects/tickets")

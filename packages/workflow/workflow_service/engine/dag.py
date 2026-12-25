@@ -376,6 +376,9 @@ class DagExecutor:
 
             run_step_id = str(run_step["id"])
 
+            # Expressions are resolved here, once. Executors get the resolved config
+            # and must not resolve it again: values can hold outside text (a webhook
+            # body, a form field), and a second pass would expand any {{ }} in it.
             resolved_config = resolve_dict(config_json, context)
             step_now = _utcnow()
             await _run_repo.update_run_step(

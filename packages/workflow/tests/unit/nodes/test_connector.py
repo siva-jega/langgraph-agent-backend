@@ -33,7 +33,8 @@ def _make_config(params=None, workspace_id="ws-1", user_id="u-1"):
     }
 
 
-async def test_params_resolved_and_passed_to_tool(monkeypatch) -> None:
+async def test_params_passed_to_tool_without_resolving_again(monkeypatch) -> None:
+    """The DAG resolves expressions; {{ }} text left in params reaches the tool as is."""
     tool = _make_tool({"data": "value"})
     monkeypatch.setattr("workflow_service.engine.nodes.connector.registry", _make_registry(tool))
     monkeypatch.setattr(
@@ -42,13 +43,15 @@ async def test_params_resolved_and_passed_to_tool(monkeypatch) -> None:
     )
 
     ctx = {"trigger": {"output": {"orderId": "ORD-1"}}}
-    config = _make_config(params={"order_id": "{{ $trigger.output.orderId }}"})
+    config = _make_config(
+        params={"order_id": "ORD-1", "note": "{{ $trigger.output.orderId }}"}
+    )
 
     await ConnectorStepExecutor().execute(config, ctx)
 
     tool.ainvoke.assert_called_once()
     call_params = tool.ainvoke.call_args[0][0]
-    assert call_params["order_id"] == "ORD-1"
+    assert call_params == {"order_id": "ORD-1", "note": "{{ $trigger.output.orderId }}"}
 
 
 async def test_runnable_config_assembled_with_workspace_and_user(monkeypatch) -> None:

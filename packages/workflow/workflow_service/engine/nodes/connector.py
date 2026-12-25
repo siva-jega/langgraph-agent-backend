@@ -4,7 +4,6 @@ from typing import Any
 from common.db_queries import get_workspace_apps_query
 from common.infrastructure import get_pg
 from common.tools.registry import registry
-from workflow_service.engine.expression import resolve_dict
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +35,8 @@ class ConnectorStepExecutor:
     {
         "provider": "shopify",          # Provider slug
         "action": "get_order_status",   # Tool name
-        "params": {                     # Tool arguments (expressions resolved)
-            "order_id": "{{ $trigger.inputData.orderId }}",
+        "params": {                     # Tool arguments (resolved by the DAG)
+            "order_id": "{{ $trigger-1.output.orderId }}",
             ...
         },
         "workspaceId": "...",           # Set by the DAG executor from the workflow
@@ -72,9 +71,6 @@ class ConnectorStepExecutor:
                 f"Available providers: {registry.get_provider_names()}"
             )
 
-        # Resolve expression templates in params
-        resolved_params = resolve_dict(params, context)
-
         # Fetch workspace apps if not provided
         if not apps and workspace_id:
             apps = await _fetch_workspace_apps(workspace_id)
@@ -95,11 +91,11 @@ class ConnectorStepExecutor:
             "CONNECTOR: invoking %s/%s with params=%s",
             provider_slug,
             action_name,
-            list(resolved_params.keys()),
+            list(params.keys()),
         )
 
         # Invoke the tool
-        result = await tool.ainvoke(resolved_params, runnable_config)
+        result = await tool.ainvoke(params, runnable_config)
 
         # Normalize result to a dict for outputData
         if isinstance(result, tuple):

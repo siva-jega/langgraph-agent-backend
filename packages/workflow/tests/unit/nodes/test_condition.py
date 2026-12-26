@@ -152,3 +152,80 @@ async def test_expression_resolved_in_left() -> None:
     config = _make_condition([{"left": "{{ $trigger.output.status }}", "operator": "equals", "right": "active"}])
     result = await ConditionStepExecutor().execute(config, ctx)
     assert result["result"] is True
+
+
+# ── typed values from step outputs ────────────────────────────────────────────
+# A rule whose left side is a single {{ }} expression receives the raw value from
+# the step output: lists, dicts and booleans, not their string form.
+
+
+_TYPED_CTX = {
+    "lookup": {
+        "output": {
+            "orders": [],
+            "items": [{"id": 1}, {"id": 2}, {"id": 3}],
+            "meta": {},
+            "address": {"city": "Pune"},
+            "success": True,
+            "cancelled": False,
+            "count": 1,
+            "note": None,
+        }
+    }
+}
+
+
+@pytest.mark.parametrize(
+    "path, op, right, expected",
+    [
+        # empty and non-empty collections
+        ("orders", "is_empty", "", True),
+        ("orders", "is_not_empty", "", False),
+        ("meta", "is_empty", "", True),
+        ("items", "is_empty", "", False),
+        ("items", "is_not_empty", "", True),
+        ("address", "is_not_empty", "", True),
+        ("note", "is_empty", "", True),
+        ("missing", "is_empty", "", True),
+        # length counts items, not characters of the printed list
+        ("items", "length_eq", "3", True),
+        ("items", "length_gt", "2", True),
+        ("items", "length_lt", "3", False),
+        ("orders", "length_eq", "0", True),
+        ("orders", "length_gt", "0", False),
+        ("address", "length_eq", "1", True),
+        ("note", "length_eq", "0", True),
+        ("missing", "length_lt", "1", True),
+        # booleans compare with the text "true"/"false" in any case
+        ("success", "equals", "true", True),
+        ("success", "equals", "True", True),
+        ("success", "equals", True, True),
+        ("success", "equals", "false", False),
+        ("success", "not_equals", "true", False),
+        ("cancelled", "equals", "false", True),
+        ("cancelled", "not_equals", "true", True),
+        # a boolean never equals a number
+        ("success", "equals", "1", False),
+        ("count", "equals", "true", False),
+        ("count", "equals", "1", True),
+    ],
+)
+def test_evaluate_rule_typed_step_output(path, op, right, expected) -> None:
+    rule = {"left": f"{{{{ $lookup.output.{path} }}}}", "operator": op, "right": right}
+    assert evaluate_rule(rule, _TYPED_CTX) is expected
+
+
+def test_boolean_text_equality_ignores_case() -> None:
+    assert evaluate_rule({"left": "TRUE", "operator": "equals", "right": "true"}, {}) is True
+    assert evaluate_rule({"left": "true", "operator": "equals", "right": "yes"}, {}) is False
+
+
+def test_boolean_is_not_treated_as_number() -> None:
+    rule = {"left": "{{ $lookup.output.success }}", "operator": "gt", "right": "0"}
+    assert evaluate_rule(rule, _TYPED_CTX) is False
+
+
+async def test_empty_order_list_takes_true_branch() -> None:
+    config = _make_condition([_rule("{{ $lookup.output.orders }}", "is_empty")])
+    result = await ConditionStepExecutor().execute(config, _TYPED_CTX)
+    assert result == {"result": True}

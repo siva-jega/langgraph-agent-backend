@@ -154,7 +154,8 @@ NODE_REGISTRY: dict[str, NodeDefinition] = {
              "description": "How long to wait in milliseconds (max 300 000). Mutually exclusive with resumeAt."},
             {"key": "resumeAt",   "type": "string", "required": False,
              "label": "Resume At",
-             "description": "ISO-8601 datetime to resume at. Mutually exclusive with durationMs."},
+             "description": "ISO-8601 datetime to resume at; a time without a UTC offset is read as UTC. "
+                            "Mutually exclusive with durationMs."},
         ],
         "output_parameters": [
             {"key": "waited",     "type": "boolean", "description": "Always true — confirms the wait completed."},

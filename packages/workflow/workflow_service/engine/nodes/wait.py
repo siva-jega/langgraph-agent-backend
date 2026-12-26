@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,6 +19,42 @@ class PauseRequired(Exception):
         super().__init__(f"pause until {resume_at.isoformat()}")
 
 
+def _is_unset(value: Any) -> bool:
+    """A parameter left blank in the editor, or an expression that resolved to nothing."""
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _parse_duration_seconds(value: Any) -> float:
+    """Read ``durationMs`` as seconds. Accepts numbers and numeric text; negatives wait 0."""
+    if isinstance(value, bool):
+        raise ValueError(f"durationMs must be a number of milliseconds, got {value!r}")
+    if isinstance(value, (int, float)):
+        duration_ms = float(value)
+    elif isinstance(value, str):
+        try:
+            duration_ms = float(value.strip())
+        except ValueError:
+            raise ValueError(f"durationMs must be a number of milliseconds, got {value!r}") from None
+    else:
+        raise ValueError(f"durationMs must be a number of milliseconds, got {value!r}")
+    if not math.isfinite(duration_ms):
+        raise ValueError(f"durationMs must be a finite number of milliseconds, got {value!r}")
+    return max(0.0, duration_ms / 1000)
+
+
+def _parse_resume_at(value: Any) -> datetime:
+    """Read ``resumeAt`` as an aware UTC datetime. A time without an offset is taken as UTC."""
+    if not isinstance(value, str):
+        raise ValueError(f"resumeAt must be an ISO-8601 datetime string, got {value!r}")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"resumeAt must be an ISO-8601 datetime, got {value!r}") from None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 class WaitStepExecutor:
     async def execute(
         self, config: dict[str, Any], context: dict[str, Any]
@@ -27,12 +64,15 @@ class WaitStepExecutor:
 
         now = datetime.now(timezone.utc)
 
-        if duration_ms is not None:
-            original_seconds = duration_ms / 1000
-            target = datetime.fromtimestamp(now.timestamp() + original_seconds, tz=timezone.utc)
+        if not _is_unset(duration_ms):
+            original_seconds = _parse_duration_seconds(duration_ms)
+            try:
+                target = datetime.fromtimestamp(now.timestamp() + original_seconds, tz=timezone.utc)
+            except (OverflowError, OSError, ValueError):
+                raise ValueError(f"durationMs is too large, got {duration_ms!r}") from None
             wait_seconds = min(original_seconds, MAX_WAIT_SECONDS)
-        elif resume_at is not None:
-            target = datetime.fromisoformat(resume_at.replace("Z", "+00:00"))
+        elif not _is_unset(resume_at):
+            target = _parse_resume_at(resume_at)
             delta = (target - now).total_seconds()
             wait_seconds = max(0, min(delta, MAX_WAIT_SECONDS))
         else:

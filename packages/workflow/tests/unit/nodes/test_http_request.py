@@ -114,14 +114,21 @@ async def test_timeout_propagated(http_mock) -> None:
         )
 
 
-async def test_expression_resolved_in_url() -> None:
-    ctx = {"trigger": {"output": {"host": "api.example.com"}}}
-    with respx.mock() as mock:
-        route = mock.get("https://api.example.com/info").mock(
-            return_value=httpx.Response(200, json={"ok": True})
-        )
-        await HttpRequestStepExecutor().execute(
-            {"method": "GET", "url": "https://{{ $trigger.output.host }}/info"},
-            ctx,
-        )
-    assert route.called
+async def test_config_already_resolved_by_dag_is_not_resolved_again(http_mock) -> None:
+    """The DAG resolves expressions; {{ }} text left in the config is sent as is."""
+    ctx = {"secret-1": {"output": {"token": "sk-live"}}}
+    route = http_mock.post("https://api.example.com/echo").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    await HttpRequestStepExecutor().execute(
+        {
+            "method": "POST",
+            "url": "https://api.example.com/echo",
+            "headers": {"X-Note": "{{ $secret-1.output.token }}"},
+            "bodyTemplate": {"note": "{{ $secret-1.output.token }}"},
+        },
+        ctx,
+    )
+    request = route.calls.last.request
+    assert request.headers["x-note"] == "{{ $secret-1.output.token }}"
+    assert b"sk-live" not in request.content

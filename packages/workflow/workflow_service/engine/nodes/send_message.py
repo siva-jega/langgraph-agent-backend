@@ -6,7 +6,6 @@ import httpx
 
 from common.project_settings import project_settings
 from common.modules.email.service import EmailService
-from workflow_service.engine.expression import resolve_expression
 from workflow_service.core.config import app_settings
 
 logger = logging.getLogger(__name__)
@@ -80,17 +79,14 @@ class SendMessageStepExecutor:
     async def execute(
         self, config: dict[str, Any], context: dict[str, Any]
     ) -> dict[str, Any]:
+        # The DAG has already resolved {{ }} expressions in config (see DagExecutor).
         channel = config.get("channel", "META").upper()
         # Support both old (recipientId/contactIdExpr) and new (to) field names
-        recipient_id = resolve_expression(
-            config.get("to") or config.get("contactIdExpr") or config.get("recipientId", ""),
-            context,
+        recipient_id = (
+            config.get("to") or config.get("contactIdExpr") or config.get("recipientId", "")
         )
         # Support both old (content) and new (message) field names
-        content = resolve_expression(
-            config.get("message") or config.get("content", ""),
-            context,
-        )
+        content = config.get("message") or config.get("content", "")
         message_type = config.get("messageType", "text")
 
         # WhatsApp template binding: dispatch through user-backend's workflow
@@ -115,9 +111,7 @@ class SendMessageStepExecutor:
                 "data": config.get("data") or {},
             }
             if not binding_id:
-                payload["message"] = resolve_expression(
-                    config.get("message", ""), context
-                )
+                payload["message"] = config.get("message", "")
 
             logger.info(
                 "SEND_MESSAGE via WHATSAPP binding=%s session=%s freeform=%s",
@@ -191,8 +185,6 @@ class SendMessageStepExecutor:
         # platform sender (no agentIntegrationId) → fall back to Resend.
         if channel == "GMAIL":
             subject = config.get("subject", "Workflow Notification")
-            if subject:
-                subject = resolve_expression(subject, context)
 
             agent_integration_id = config.get("agentIntegrationId", "")
 
@@ -260,7 +252,7 @@ class SendMessageStepExecutor:
         if channel == "WIDGET":
             # Auto-infer sessionId from trigger payload; allow explicit override via `to`
             session_id = recipient_id or _extract_session_id(context)
-            cart_url = resolve_expression(config.get("cartUrl", ""), context) or None
+            cart_url = config.get("cartUrl", "") or None
             base = _base_url()
             secret = _secret()
             endpoint = f"{base}/internal/widget/send-message"

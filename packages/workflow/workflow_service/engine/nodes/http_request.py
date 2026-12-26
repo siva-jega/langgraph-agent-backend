@@ -3,8 +3,6 @@ from typing import Any
 
 import httpx
 
-from workflow_service.engine.expression import resolve_expression, resolve_dict
-
 logger = logging.getLogger(__name__)
 
 
@@ -19,19 +17,14 @@ class HttpRequestStepExecutor:
     async def execute(
         self, config: dict[str, Any], context: dict[str, Any]
     ) -> dict[str, Any]:
+        # The DAG has already resolved {{ }} expressions in config (see DagExecutor).
         method = config.get("method", "GET").upper()
-        url = resolve_expression(config.get("url", ""), context)
-        headers = resolve_dict(config.get("headers") or {}, context)
+        url = config.get("url", "")
+        headers = config.get("headers") or {}
         timeout_ms = config.get("timeoutMs", 10000)
         timeout_s = timeout_ms / 1000
 
-        body_template = config.get("bodyTemplate")
-        body = None
-        if body_template:
-            if isinstance(body_template, dict):
-                body = resolve_dict(body_template, context)
-            else:
-                body = resolve_expression(body_template, context)
+        body = config.get("bodyTemplate") or None
 
         logger.info("HTTP_REQUEST: %s %s", method, url)
 

@@ -1,6 +1,7 @@
 import json
 import logging
-from typing import List
+import math
+from typing import Any, List, Optional
 
 from langchain_core.messages import BaseMessage, SystemMessage
 from langchain_core.messages import HumanMessage as LCHumanMessage
@@ -106,6 +107,7 @@ def get_escalation_config(configurable: dict) -> EscalationConfig:
     if not isinstance(escalation_cfg, dict):
         escalation_cfg = {}
 
+    agent_id = configurable.get("agent_id")
     categories_raw = (
         escalation_cfg.get("categoriesToSkip")
         or escalation_cfg.get("categories_to_skip")
@@ -119,17 +121,85 @@ def get_escalation_config(configurable: dict) -> EscalationConfig:
         escalation_cfg.get("auto_escalate", escalation_cfg.get("enabled", False)),
     )
 
+    # This runs on every web chat turn, after the reply has streamed. The values come
+    # from user-edited skill JSON, so a bad one is dropped with a warning rather than
+    # raised: raising here ends the turn in chat_error instead of end_of_chat.
+    model = escalation_cfg.get("model")
+    if not isinstance(model, str):
+        if model is not None:
+            logger.warning(
+                "escalation config agent_id=%s: ignoring non-text model %r", agent_id, model
+            )
+        model = app_settings.DEFAULT_AGENT_MODEL
+
     return EscalationConfig(
         enabled=bool(human_handoff_enabled) and bool(auto_escalate),
-        threshold=escalation_cfg.get(
-            "threshold",
-            app_settings.ESCALATION_DEFAULT_THRESHOLD,
-        ),
-        model=escalation_cfg.get("model", app_settings.DEFAULT_AGENT_MODEL),
-        categories_to_skip=[
-            EscalationCategory(c) for c in categories_raw
-        ],
+        threshold=_parse_threshold(escalation_cfg.get("threshold"), agent_id),
+        model=model,
+        categories_to_skip=_parse_categories(categories_raw, agent_id),
     )
+
+
+def _parse_threshold(raw: Any, agent_id: Any) -> float:
+    """Return a 0–1 confidence threshold, or the app default when unset or invalid."""
+    default = app_settings.ESCALATION_DEFAULT_THRESHOLD
+    if raw is None:
+        return default
+    value: Optional[float] = None
+    if not isinstance(raw, bool):
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = None
+    if value is None or not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        logger.warning(
+            "escalation config agent_id=%s: threshold %r is not a number from 0 to 1; "
+            "using default %s",
+            agent_id,
+            raw,
+            default,
+        )
+        return default
+    return value
+
+
+def _parse_categories(raw: Any, agent_id: Any) -> List[EscalationCategory]:
+    """Map skip-category values to EscalationCategory, ignoring ones that don't match.
+
+    Matching ignores case, surrounding spaces and ``-``/space vs ``_`` ("Explicit request"
+    → explicit_request). A single string is treated as a one-item list.
+    """
+    if isinstance(raw, str):
+        items: List[Any] = [raw]
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    else:
+        logger.warning(
+            "escalation config agent_id=%s: ignoring categoriesToSkip %r (expected a list)",
+            agent_id,
+            raw,
+        )
+        return []
+
+    categories: List[EscalationCategory] = []
+    for item in items:
+        category: Optional[EscalationCategory] = None
+        if isinstance(item, str):
+            key = item.strip().lower().replace("-", "_").replace(" ", "_")
+            try:
+                category = EscalationCategory(key)
+            except ValueError:
+                category = None
+        if category is None:
+            logger.warning(
+                "escalation config agent_id=%s: ignoring unknown category to skip %r",
+                agent_id,
+                item,
+            )
+            continue
+        if category not in categories:
+            categories.append(category)
+    return categories
 
 
 _classifier = EscalationClassifier()

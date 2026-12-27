@@ -212,6 +212,8 @@ async def agents_chat_non_streaming(request: ChatRequest):
             resume_config=request.resumeConfig,
             additional_params=additional_params,
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Unexpected error in chat (non-streaming): %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")

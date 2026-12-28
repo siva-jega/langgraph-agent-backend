@@ -119,6 +119,8 @@ Non-streaming version. Returns the full response after the agent finishes.
 
 Same request body as `/api/agents/stream`. Response is a JSON object with the assembled message and artifacts.
 
+**Response `404`**: no agent matches `agentId`.
+
 ---
 
 ### `GET /api/agents/{agent_id}/config`

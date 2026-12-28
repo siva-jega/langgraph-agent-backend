@@ -1,5 +1,6 @@
 """Gmail channel adapter: prompt overlay, HTML formatting, and Gmail API send."""
 
+import asyncio
 import base64
 import logging
 import re
@@ -119,10 +120,14 @@ class GmailAdapter(ChannelProvider):
         integration: dict,
         quick_replies: list[dict] | None = None,
     ) -> SendResult:
-        """Send a threaded HTML reply via Gmail API."""
-        try:
-            gmail_service = self._build_gmail_service(integration)
+        """Send a threaded HTML reply via Gmail API.
 
+        The Gmail client is synchronous (it refreshes the OAuth token and sends
+        over blocking HTTP), so that part runs in a worker thread. Calling it on
+        the event loop froze every other in-flight request in this process,
+        web chat streams included, until Google answered.
+        """
+        try:
             msg = MIMEMultipart("alternative")
             msg["To"] = inbound.sender.email or ""
             msg["Subject"] = f"Re: {inbound.message.subject or ''}"
@@ -140,12 +145,7 @@ class GmailAdapter(ChannelProvider):
             if inbound.message.threadId:
                 body["threadId"] = inbound.message.threadId
 
-            result = (
-                gmail_service.users()
-                .messages()
-                .send(userId="me", body=body)
-                .execute()
-            )
+            result = await asyncio.to_thread(self._send_message, integration, body)
 
             sent_id = result.get("id", "")
             logger.info(
@@ -179,6 +179,21 @@ class GmailAdapter(ChannelProvider):
             p = p.replace("\n", "<br>")
             html_parts.append(f"<p style='margin:0 0 16px 0;'>{p}</p>")
         return "".join(html_parts)
+
+    @classmethod
+    def _send_message(cls, integration: dict, body: dict) -> dict:
+        """Build the Gmail client and send ``body``. Blocking: call via ``asyncio.to_thread``.
+
+        Not retried: ``messages.send`` is not idempotent, so a retry after a
+        timeout could deliver the same reply twice.
+        """
+        gmail_service = cls._build_gmail_service(integration)
+        return (
+            gmail_service.users()
+            .messages()
+            .send(userId="me", body=body)
+            .execute()
+        )
 
     @staticmethod
     def _build_gmail_service(integration: dict):

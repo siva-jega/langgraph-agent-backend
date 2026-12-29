@@ -1,7 +1,9 @@
 import asyncio
 import html
+import ipaddress
 import logging
 import re
+import socket
 from typing import Any
 
 import httpx
@@ -14,7 +16,12 @@ from app.modules.persona_generation.models import GeneratedPersona, GeneratePers
 logger = logging.getLogger(__name__)
 
 _PAGE_FETCH_TIMEOUT_S = 8.0
+#: Wall-clock budget for one page, redirects included (the httpx timeout is per read).
+_PAGE_FETCH_DEADLINE_S = 15.0
 _PAGE_TEXT_CHAR_LIMIT = 6000
+#: Only this many bytes of a page are downloaded; the text is cut to 6000 characters anyway.
+_PAGE_BYTE_LIMIT = 1_000_000
+_MAX_REDIRECTS = 5
 
 _SCRIPT_STYLE_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -67,12 +74,78 @@ _SYSTEM_MSG = SystemMessage(
 )
 
 
-async def _fetch_page_text(url: str) -> str:
+class _BlockedURLError(ValueError):
+    """The URL is not an http(s) address on the public internet."""
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    # ``is_global`` excludes private, loopback, link-local (cloud metadata), CGNAT and
+    # reserved ranges, but counts most multicast addresses as global.
+    return ip.is_global and not ip.is_multicast
+
+
+async def _resolve_host(host: str, port: int) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
+async def _ensure_public_url(url: httpx.URL) -> None:
+    """Raise ``_BlockedURLError`` unless ``url`` is http(s) and its host has only public addresses."""
+    if url.scheme not in ("http", "https"):
+        raise _BlockedURLError(f"unsupported URL scheme {url.scheme!r}")
+    host = url.host
+    if not host:
+        raise _BlockedURLError("URL has no host")
     try:
-        async with httpx.AsyncClient(timeout=_PAGE_FETCH_TIMEOUT_S, follow_redirects=True) as client:
-            r = await client.get(url, headers={"User-Agent": "Mozilla/5.0 PersonaBot"})
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        port = url.port or (443 if url.scheme == "https" else 80)
+        resolved = await _resolve_host(host, port)
+        # Drop any IPv6 zone id ("fe80::1%eth0") before parsing.
+        addresses = [ipaddress.ip_address(addr.split("%", 1)[0]) for addr in resolved]
+    if not addresses or not all(_is_public_ip(ip) for ip in addresses):
+        raise _BlockedURLError(f"{host} is not a public internet address")
+
+
+async def _read_capped(response: httpx.Response) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in response.aiter_bytes():
+        chunk = chunk[: _PAGE_BYTE_LIMIT - size]
+        chunks.append(chunk)
+        size += len(chunk)
+        if size >= _PAGE_BYTE_LIMIT:
+            break
+    return b"".join(chunks)
+
+
+async def _fetch_public_page(client: httpx.AsyncClient, url: str) -> str:
+    """GET ``url``, checking every redirect hop is a public address, and return its text."""
+    target = httpx.URL(url)
+    for _ in range(_MAX_REDIRECTS + 1):
+        await _ensure_public_url(target)
+        async with client.stream("GET", target, headers={"User-Agent": "Mozilla/5.0 PersonaBot"}) as r:
+            if r.is_redirect:
+                target = target.join(r.headers["location"])
+                continue
             r.raise_for_status()
-            return _extract_text(r.text)
+            body = await _read_capped(r)
+            return _extract_text(body.decode(r.encoding or "utf-8", errors="replace"))
+    raise _BlockedURLError(f"more than {_MAX_REDIRECTS} redirects")
+
+
+async def _fetch_page_text(url: str) -> str:
+    """Text of a public web page, or ``""`` if it is unreachable or not a public address.
+
+    The URLs come from the request body, so internal hosts (localhost, private networks,
+    the cloud metadata service) are refused, redirects included, and the download is capped.
+    """
+    try:
+        async with asyncio.timeout(_PAGE_FETCH_DEADLINE_S):
+            async with httpx.AsyncClient(timeout=_PAGE_FETCH_TIMEOUT_S, follow_redirects=False) as client:
+                return await _fetch_public_page(client, url)
     except Exception as e:
         logger.warning("persona scrape failed for %s: %s", url, e)
         return ""

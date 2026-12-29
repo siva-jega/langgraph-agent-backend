@@ -7,6 +7,12 @@ logger = logging.getLogger(__name__)
 
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 
+# Sarvam statuses that describe a problem with the caller's audio or request rate,
+# so the caller can act on them. Any other failure (a bad or expired API key, a
+# wrong URL, a Sarvam outage) is this server's problem and becomes 502, so a Sarvam
+# 401/403 is never mistaken for the caller's own session failing.
+_PASS_THROUGH_STATUSES = frozenset({400, 413, 415, 422, 429})
+
 
 class VoiceService:
     def __init__(self):
@@ -37,9 +43,21 @@ class VoiceService:
 
         if response.status_code != 200:
             logger.error("Sarvam returned %s: %s", response.status_code, response.text)
-            raise HTTPException(status_code=response.status_code, detail="Transcription failed")
+            status = (
+                response.status_code
+                if response.status_code in _PASS_THROUGH_STATUSES
+                else 502
+            )
+            raise HTTPException(status_code=status, detail="Transcription failed")
 
-        return response.json().get("transcript", "")
+        try:
+            payload = response.json()
+        except ValueError:
+            logger.error("Sarvam returned a body that is not JSON: %s", response.text[:500])
+            raise HTTPException(status_code=502, detail="Transcription failed")
+
+        transcript = payload.get("transcript") if isinstance(payload, dict) else None
+        return transcript if isinstance(transcript, str) else ""
 
 
 voice_service = VoiceService()

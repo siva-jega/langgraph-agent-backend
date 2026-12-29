@@ -84,6 +84,8 @@ async def test_public_page_is_fetched_and_reduced_to_text(monkeypatch: pytest.Mo
         "http://[fd00::1]/",
         "http://[fe80::1]/",
         "http://[::ffff:127.0.0.1]/",
+        "http://[64:ff9b::a9fe:a9fe]/",  # NAT64 form of 169.254.169.254
+        "http://[::7f00:1]/",  # IPv4-compatible form of 127.0.0.1
     ],
 )
 async def test_internal_addresses_are_never_requested(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
@@ -108,6 +110,20 @@ async def test_hostname_with_any_internal_record_is_refused(
     server = _install(monkeypatch, _ok, {"internal.shop.example": records})
 
     assert await service._fetch_page_text("https://internal.shop.example/") == ""
+    assert server.requests == []
+
+
+async def test_idn_hostname_is_resolved_in_the_form_httpx_connects_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    # httpx connects to the punycode name. getaddrinfo would re-encode the Unicode form with
+    # IDNA 2003 and look up "strasse" instead; the "straße" record stands in for that lookup.
+    server = _install(
+        monkeypatch,
+        _ok,
+        {"straße.shop.example": [PUBLIC_IP], "xn--strae-oqa.shop.example": ["10.0.0.5"]},
+    )
+
+    assert await service._fetch_page_text("http://xn--strae-oqa.shop.example/") == ""
+    assert await service._fetch_page_text("http://straße.shop.example/") == ""
     assert server.requests == []
 
 
@@ -210,7 +226,9 @@ async def test_large_page_download_is_capped(monkeypatch: pytest.MonkeyPatch) ->
     assert sent <= 200_000 + len(chunk)
 
 
-async def test_slow_page_hits_the_overall_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_slow_page_hits_the_overall_deadline(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     async def trickle() -> AsyncIterator[bytes]:
         while True:
             await asyncio.sleep(0.01)
@@ -223,7 +241,15 @@ async def test_slow_page_hits_the_overall_deadline(monkeypatch: pytest.MonkeyPat
         {"shop.example": [PUBLIC_IP]},
     )
 
-    assert await service._fetch_page_text("https://shop.example/") == ""
+    with caplog.at_level("WARNING", logger=service.logger.name):
+        assert await service._fetch_page_text("https://shop.example/") == ""
+    assert "persona scrape failed for https://shop.example/: TimeoutError" in caplog.text
+
+
+def test_script_left_open_by_the_byte_cap_is_not_kept_as_text() -> None:
+    page = "<p>Oak tables</p><style>p{color:red}</style><script>var cart = {items: []}; function add("
+
+    assert service._extract_text(page) == "Oak tables"
 
 
 async def test_generate_persona_still_runs_when_a_url_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

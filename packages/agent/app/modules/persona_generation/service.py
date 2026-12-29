@@ -24,6 +24,8 @@ _PAGE_BYTE_LIMIT = 1_000_000
 _MAX_REDIRECTS = 5
 
 _SCRIPT_STYLE_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
+# A page cut at _PAGE_BYTE_LIMIT can end inside a <script>/<style> that is never closed.
+_UNCLOSED_SCRIPT_STYLE_RE = re.compile(r"<(script|style)\b[^>]*>.*\Z", re.DOTALL | re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -78,9 +80,16 @@ class _BlockedURLError(ValueError):
     """The URL is not an http(s) address on the public internet."""
 
 
+_IPV6_EMBEDDING_IPV4 = (ipaddress.IPv6Network("64:ff9b::/96"), ipaddress.IPv6Network("::/96"))
+
+
 def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif any(ip in net for net in _IPV6_EMBEDDING_IPV4):
+            # NAT64 / IPv4-compatible: the IPv4 address in the low 32 bits is what gets reached.
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     # ``is_global`` excludes private, loopback, link-local (cloud metadata), CGNAT and
     # reserved ranges, but counts most multicast addresses as global.
     return ip.is_global and not ip.is_multicast
@@ -95,7 +104,9 @@ async def _ensure_public_url(url: httpx.URL) -> None:
     """Raise ``_BlockedURLError`` unless ``url`` is http(s) and its host has only public addresses."""
     if url.scheme not in ("http", "https"):
         raise _BlockedURLError(f"unsupported URL scheme {url.scheme!r}")
-    host = url.host
+    # Check the name httpx connects to. ``url.host`` is the decoded Unicode form, which
+    # getaddrinfo would re-encode with IDNA 2003 (e.g. "straße" -> "strasse"): another DNS name.
+    host = url.raw_host.decode("ascii")
     if not host:
         raise _BlockedURLError("URL has no host")
     try:
@@ -147,12 +158,13 @@ async def _fetch_page_text(url: str) -> str:
             async with httpx.AsyncClient(timeout=_PAGE_FETCH_TIMEOUT_S, follow_redirects=False) as client:
                 return await _fetch_public_page(client, url)
     except Exception as e:
-        logger.warning("persona scrape failed for %s: %s", url, e)
+        logger.warning("persona scrape failed for %s: %s", url, str(e) or type(e).__name__)
         return ""
 
 
 def _extract_text(raw_html: str) -> str:
     stripped = _SCRIPT_STYLE_RE.sub(" ", raw_html)
+    stripped = _UNCLOSED_SCRIPT_STYLE_RE.sub(" ", stripped)
     stripped = _TAG_RE.sub(" ", stripped)
     stripped = html.unescape(stripped)
     stripped = _WHITESPACE_RE.sub(" ", stripped).strip()

@@ -31,6 +31,17 @@ async def _process_one(sqs_client, queue_url: str, msg: dict) -> None:
         logger.exception("Invalid SQS message body (MessageId: %s)", msg_id)
         return
 
+    # Valid JSON that isn't an object (a list, string, number or null) can't be
+    # an inbound message, and the trace-context extract below would raise on it.
+    # Handle it like an unparseable body: log and leave it to SQS redelivery/DLQ.
+    if not isinstance(data, dict):
+        logger.error(
+            "SQS message body is not a JSON object (MessageId: %s, type: %s)",
+            msg_id,
+            type(data).__name__,
+        )
+        return
+
     # Continue the originating trace if the producer (user-backend) injected
     # W3C context, so this span shares the upstream trace_id and the logged
     # correlation_id matches end-to-end. Falls back to a new root span when no
@@ -105,6 +116,14 @@ async def _worker_loop(worker_id: int, sqs_client, queue: asyncio.Queue) -> None
             msg = await queue.get()
             try:
                 await _process_one(sqs_client, s.CHANNELS_INBOUND_QUEUE_URL, msg)
+            except Exception:
+                # Nothing restarts a worker that exits, and the message that broke
+                # it is redelivered to the next one, so log and keep consuming.
+                logger.exception(
+                    "Worker-%d failed on SQS message (MessageId: %s)",
+                    worker_id,
+                    msg.get("MessageId") if isinstance(msg, dict) else None,
+                )
             finally:
                 queue.task_done()
     except asyncio.CancelledError:

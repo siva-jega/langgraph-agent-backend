@@ -200,6 +200,22 @@ List tools for a specific provider slug (e.g. `shopify`, `gmail`).
 
 ---
 
+## Voice
+
+### `POST /api/voice/transcribe`
+
+Transcribe a recorded clip with Sarvam speech-to-text. Send `multipart/form-data` with one file field, `audio`.
+
+**Response `200`** — `{ "text": "transcribed words" }`. `text` is empty when Sarvam returns no transcript.
+
+| Status | Meaning |
+|---|---|
+| `400`, `413`, `415`, `422`, `429` | Sarvam rejected the audio or rate-limited the request; its status is passed on |
+| `502` | Sarvam could not be reached, failed, or rejected this server's Sarvam API key |
+| `500` | `SARVAM_API_KEY` is not set |
+
+---
+
 ## Error responses
 
 All errors return:
@@ -216,3 +232,4 @@ All errors return:
 | `401` | Missing or invalid `x-internal-secret` on an internal route, or request origin not in the agent's domain allowlist |
 | `404` | Resource not found |
 | `500` | Internal server error (see service logs) |
+| `502` | An upstream service this server calls failed or could not be reached |

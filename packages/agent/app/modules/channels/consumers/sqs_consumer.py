@@ -20,7 +20,21 @@ _DRAIN_TIMEOUT = 25.0
 
 
 async def _process_one(sqs_client, queue_url: str, msg: dict) -> None:
-    """Process a single SQS message and delete it on success."""
+    """Process a single SQS message and delete it on success.
+
+    Runs with a correlation id scoped to this message. Workers are long-lived
+    tasks that inherit the consumer's context, and ``get_correlation_id()``
+    caches the first id it resolves, so without this every message a worker
+    handles would be logged under the startup id or a previous message's id.
+    """
+    token = _correlation_id_ctx.set("")
+    try:
+        await _handle_message(sqs_client, queue_url, msg)
+    finally:
+        _correlation_id_ctx.reset(token)
+
+
+async def _handle_message(sqs_client, queue_url: str, msg: dict) -> None:
     from app.modules.channels.service import process_inbound_message
 
     msg_id = msg.get("MessageId")
@@ -55,7 +69,7 @@ async def _process_one(sqs_client, queue_url: str, msg: dict) -> None:
             # Back-compat: an explicit traceId still seeds the correlation id
             # for older producers that don't propagate W3C traceparent.
             trace_id = data.get("traceId")
-            if trace_id:
+            if trace_id and isinstance(trace_id, str):
                 _correlation_id_ctx.set(trace_id)
 
             span.set_attribute("channel", data.get("channel", "unknown"))

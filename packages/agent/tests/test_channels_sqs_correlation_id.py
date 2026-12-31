@@ -8,15 +8,17 @@ correlation id must be scoped to one message or it leaks into the next ones.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 
 import pytest
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 
 from app.modules.channels import service as channels_service
 from app.modules.channels.consumers import sqs_consumer
-from common.otel_utils import TraceIdFilter, _correlation_id_ctx, get_correlation_id
+from common.otel_utils import TraceIdFilter, _correlation_id_ctx, get_correlation_id, traced
 
 UPSTREAM_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 UPSTREAM_TRACEPARENT = f"00-{UPSTREAM_TRACE_ID}-00f067aa0ba902b7-01"
@@ -80,6 +82,43 @@ async def test_each_message_in_a_worker_gets_its_own_correlation_id(
     plain_ids = [seen_ids["plain-1"], seen_ids["plain-2"]]
     assert all(plain_ids)
     assert len({startup_id, "trace-from-producer", UPSTREAM_TRACE_ID, *plain_ids}) == 5
+
+
+async def test_auto_traced_worker_still_gives_each_message_its_own_id(
+    monkeypatch: pytest.MonkeyPatch, seen_ids: dict[str, str]
+) -> None:
+    # With OpenTelemetry enabled (the default), app startup wraps every function
+    # in the app package with ``traced``. The wrapper resolves the correlation id
+    # under the long-lived worker span before the per-message span exists.
+    provider = TracerProvider()
+    monkeypatch.setattr(sqs_consumer, "_tracer", provider.get_tracer("test"))
+    monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: provider.get_tracer("auto"))
+    # Wrap every function defined in the module, as auto_trace_module_functions does.
+    for name, obj in list(vars(sqs_consumer).items()):
+        if inspect.isfunction(obj) and obj.__module__ == sqs_consumer.__name__:
+            monkeypatch.setattr(sqs_consumer, name, traced(obj))
+
+    queue: asyncio.Queue = asyncio.Queue()
+    for n, payload in enumerate(
+        [
+            {"name": "plain-1"},
+            {"name": "explicit", "traceId": "trace-from-producer"},
+            {"name": "w3c", "traceparent": UPSTREAM_TRACEPARENT},
+            {"name": "plain-2"},
+        ]
+    ):
+        queue.put_nowait(_msg(payload, n))
+
+    worker = asyncio.create_task(sqs_consumer._worker_loop(1, _FakeSQS(), queue))
+    try:
+        await asyncio.wait_for(queue.join(), timeout=2)
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+    assert seen_ids["explicit"] == "trace-from-producer"
+    assert seen_ids["w3c"] == UPSTREAM_TRACE_ID
+    assert len(set(seen_ids.values())) == 4
 
 
 async def test_correlation_id_is_restored_after_the_message(

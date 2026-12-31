@@ -51,13 +51,19 @@ async def _process_one(sqs_client, queue_url: str, msg: dict) -> None:
     with _tracer.start_as_current_span(
         "sqs.process_inbound_message", context=parent_ctx
     ) as span:
+        # Scope the correlation id to this message and set it explicitly.
+        # Workers are long-lived tasks, and get_correlation_id() caches the
+        # first id it resolves: without this, the worker's id (cached at startup
+        # or by the auto-trace wrapper, under the worker's span) or a previous
+        # message's traceId would be logged for every message.
+        # Back-compat: an explicit traceId wins for older producers that don't
+        # propagate W3C traceparent; otherwise use this message's span trace id.
+        corr_id = data.get("traceId")
+        if not (corr_id and isinstance(corr_id, str)):
+            span_ctx = span.get_span_context()
+            corr_id = f"{span_ctx.trace_id:032x}" if span_ctx.is_valid else ""
+        corr_token = _correlation_id_ctx.set(corr_id)
         try:
-            # Back-compat: an explicit traceId still seeds the correlation id
-            # for older producers that don't propagate W3C traceparent.
-            trace_id = data.get("traceId")
-            if trace_id:
-                _correlation_id_ctx.set(trace_id)
-
             span.set_attribute("channel", data.get("channel", "unknown"))
             span.set_attribute("source", data.get("source", "unknown"))
             span.set_attribute("message.id", msg_id or "")
@@ -71,6 +77,8 @@ async def _process_one(sqs_client, queue_url: str, msg: dict) -> None:
             span.record_exception(exc)
             span.set_status(trace.StatusCode.ERROR, str(exc))
             logger.exception("Failed to process SQS message (MessageId: %s)", msg_id)
+        finally:
+            _correlation_id_ctx.reset(corr_token)
 
 
 async def _poll_loop(poller_id: int, sqs_client, queue: asyncio.Queue) -> None:

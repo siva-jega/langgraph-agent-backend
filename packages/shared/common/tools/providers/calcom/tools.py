@@ -1,7 +1,8 @@
 """Cal.com tools: book meeting, list event types, cancel booking, get profile."""
 
 import logging
-from datetime import datetime, timedelta, timezone
+import zoneinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
 from dateutil import parser as date_parser
@@ -24,13 +25,33 @@ logger = logging.getLogger(__name__)
 CALCOM_API_VERSION = "2026-02-25"
 
 
+def _resolve_tz(tz_name: str) -> tzinfo:
+    """Return the IANA timezone ``tz_name``, or IST (UTC+05:30) if it is unknown."""
+    try:
+        return zoneinfo.ZoneInfo(tz_name)
+    except Exception:
+        return timezone(timedelta(hours=5, minutes=30))
+
+
+def _format_display_time(value: str, tz_name: str) -> str:
+    """Render an ISO timestamp from Cal.com in ``tz_name``, naming the zone.
+
+    Cal.com returns booking times in UTC (``...Z``). Formatted as-is, a 3:00 PM IST
+    meeting reads "09:30 AM", and the agent repeats that time to the customer.
+    A timestamp without an offset is taken as UTC. Unparseable input comes back unchanged.
+    """
+    try:
+        dt = date_parser.isoparse(value)
+    except Exception:
+        return value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(_resolve_tz(tz_name)).strftime("%B %d, %Y at %I:%M %p %Z").rstrip()
+
+
 def _parse_datetime(date_str: str, time_str: str, tz_name: str = "Asia/Kolkata") -> datetime:
     """Parse flexible date/time into timezone-aware datetime."""
-    try:
-        import zoneinfo
-        tz = zoneinfo.ZoneInfo(tz_name)
-    except Exception:
-        tz = timezone(timedelta(hours=5, minutes=30))
+    tz = _resolve_tz(tz_name)
     now = datetime.now(tz)
     date_lower = date_str.strip().lower()
     if date_lower == "today":
@@ -320,12 +341,8 @@ async def book_meeting_calcom(
         )
         booking = create_resp.get("data") or create_resp
         booking_uid = booking.get("uid")
-        start_time = booking.get("startTime") or best_slot
-        try:
-            display_dt = date_parser.isoparse(start_time)
-            booked_display = display_dt.strftime("%B %d, %Y at %I:%M %p %Z")
-        except Exception:
-            booked_display = start_time
+        start_time = booking.get("start") or booking.get("startTime") or best_slot
+        booked_display = _format_display_time(start_time, timezone_name)
 
         reschedule_url = booking.get("rescheduleUrl") or ""
         cancel_url = booking.get("cancelUrl") or (f"https://api.cal.com/v2/bookings/{booking_uid}/cancel" if booking_uid else "")
@@ -413,8 +430,13 @@ async def create_event_type_calcom(
 
 
 @tool(response_format="content_and_artifact")
-async def list_bookings_calcom(config: RunnableConfig) -> Tuple[str, Any]:
-    """List upcoming Cal.com bookings for the connected user. Use this FIRST when the user wants to cancel or reschedule — it shows booking UIDs needed for those actions."""
+async def list_bookings_calcom(
+    config: RunnableConfig,
+    timezone_name: str = "Asia/Kolkata",
+) -> Tuple[str, Any]:
+    """List upcoming Cal.com bookings for the connected user. Use this FIRST when the user wants to cancel or reschedule — it shows booking UIDs needed for those actions.
+
+    - timezone_name (optional): IANA timezone to show booking times in (default "Asia/Kolkata"); pass the user's timezone if known."""
     try:
         emit_update("Fetching Cal.com bookings…")
         access_token, err = await _get_access_token(config)
@@ -432,14 +454,10 @@ async def list_bookings_calcom(config: RunnableConfig) -> Tuple[str, Any]:
         for b in bookings:
             title = b.get("title") or "Untitled"
             uid = b.get("uid") or ""
-            start = b.get("startTime") or b.get("start") or ""
+            start = b.get("start") or b.get("startTime") or ""
             attendees = b.get("attendees") or []
             attendee_names = ", ".join(a.get("name") or a.get("email", "") for a in attendees) if attendees else "N/A"
-            try:
-                dt = date_parser.isoparse(start)
-                display = dt.strftime("%B %d, %Y at %I:%M %p")
-            except Exception:
-                display = start
+            display = _format_display_time(start, timezone_name)
             lines.append(f"• {title} — {display} (attendees: {attendee_names}, uid: {uid})")
         msg = "Upcoming bookings:\n" + "\n".join(lines)
         return msg, {"name": "Cal.com", "tool": "List Bookings", "data": {"success": True, "bookings": bookings}}
@@ -504,12 +522,8 @@ async def reschedule_booking_calcom(
         )
         booking = resp.get("data") or resp
         new_uid = booking.get("uid") or booking_uid
-        start_time = booking.get("startTime") or new_start_utc
-        try:
-            display_dt = date_parser.isoparse(start_time)
-            display = display_dt.strftime("%B %d, %Y at %I:%M %p")
-        except Exception:
-            display = start_time
+        start_time = booking.get("start") or booking.get("startTime") or new_start_utc
+        display = _format_display_time(start_time, timezone_name)
         msg = f"Booking rescheduled to {display} (uid: {new_uid})."
         return msg, {"name": "Cal.com", "tool": "Reschedule Booking", "data": {"success": True, "bookingUid": new_uid, "startTime": start_time}}
     except Exception as e:

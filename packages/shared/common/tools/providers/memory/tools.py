@@ -1,4 +1,15 @@
-from typing import List, Optional
+"""Mem0 memory tools.
+
+``mem0.MemoryClient`` is synchronous: it sends its requests with a blocking
+``httpx.Client`` (300 s timeout), and creating it pings the Mem0 API. Called
+straight from these async tools, every add or search froze the event loop, and
+with it every other chat stream in the process, until Mem0 answered. All Mem0
+work now runs in a worker thread via ``asyncio.to_thread``.
+"""
+
+import asyncio
+import threading
+from typing import Any, List, Optional
 from langchain_core.tools import tool, Tool
 from langchain_core.runnables import RunnableConfig
 import logging
@@ -8,18 +19,38 @@ from common.tools.utils.writer import emit_update
 logger = logging.getLogger(__name__)
 
 _mem0_client = None
+# Calls now arrive on worker threads, so two first calls could race to build the client.
+_mem0_client_lock = threading.Lock()
 
-def get_mem0_client(api_key: str):
+
+def get_mem0_client(api_key: Optional[str]) -> Any:
+    """Return the shared Mem0 client, creating it on first use.
+
+    Blocking: creating the client makes an HTTP request. Call it from a worker
+    thread, never directly on the event loop.
+    """
     global _mem0_client
     if _mem0_client is None:
-        try:
-            from mem0 import MemoryClient
-            _mem0_client = MemoryClient(api_key=api_key)
-            logger.info("Mem0 client initialized")
-        except ImportError:
-            logger.error("mem0ai not installed. Run: pip install mem0ai")
-            raise
+        with _mem0_client_lock:
+            if _mem0_client is None:
+                try:
+                    from mem0 import MemoryClient
+                    _mem0_client = MemoryClient(api_key=api_key)
+                    logger.info("Mem0 client initialized")
+                except ImportError:
+                    logger.error("mem0ai not installed. Run: pip install mem0ai")
+                    raise
     return _mem0_client
+
+
+def _add_memory_blocking(
+    api_key: Optional[str], memory: str, user_id: str, metadata: Optional[dict]
+) -> Any:
+    return get_mem0_client(api_key).add(memory, user_id=user_id, metadata=metadata)
+
+
+def _search_memories_blocking(api_key: Optional[str], query: str, user_id: str, limit: int) -> Any:
+    return get_mem0_client(api_key).search(query, filters={"user_id": user_id}, top_k=limit)
 
 
 @tool(response_format="content_and_artifact")
@@ -55,9 +86,14 @@ async def add_memory(
                 "data": {"success": False, "error": "No user_id"},
             }
 
-        client = get_mem0_client(config.get("configurable", {}).get("mem0_api_key"))
-        client.add(memory, user_id=user_id, metadata=metadata)
-        
+        await asyncio.to_thread(
+            _add_memory_blocking,
+            config.get("configurable", {}).get("mem0_api_key"),
+            memory,
+            user_id,
+            metadata,
+        )
+
         emit_update(
             {"tool": "Memory", "update": "Memory added successfully"},
             "memory",
@@ -122,8 +158,13 @@ async def get_memories(
                 "tool": "Get Memories",
                 "data": {"success": False, "error": "No user_id"},
             }
-        client = get_mem0_client(config.get("configurable", {}).get("mem0_api_key"))
-        results = client.search(query, filters={"user_id": user_id}, top_k=limit)
+        results = await asyncio.to_thread(
+            _search_memories_blocking,
+            config.get("configurable", {}).get("mem0_api_key"),
+            query,
+            user_id,
+            limit,
+        )
         
         memories = []
         for item in (results['results'] or []):

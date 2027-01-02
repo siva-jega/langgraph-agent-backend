@@ -9,6 +9,7 @@ import ast
 import asyncio
 import json
 import logging
+import re
 from typing import Any, List, Optional
 
 import httpx
@@ -121,6 +122,21 @@ _ORDER_FIELDS = """
         }
     }
 """
+
+# get_order_status puts the order number or email from the conversation into a Shopify
+# `orders(query:)` search. In that syntax whitespace separates terms (an unquoted
+# `field:value` filters on the first word only), `OR`/`NOT`/`-` and parentheses are
+# operators, `*` is a wildcard and quotes, `:` and `\` are syntax. Values are limited to
+# characters that are neither operators nor able to end a double-quoted value, then
+# double-quoted, so they cannot widen the search.
+_ORDER_GID_RE = re.compile(r"gid://shopify/Order/\d+")
+_ORDER_NAME_RE = re.compile(r"[^\s\x00-\x1f\x7f\"'\\*:()]+")
+_CUSTOMER_EMAIL_RE = re.compile(
+    r"[A-Za-z0-9.!#$%&'+/=?^_`{|}~-]+"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+"
+)
+_MAX_ORDER_REFERENCE_LEN = 64
+_MAX_EMAIL_LEN = 254
 
 
 # ── Tools ──────────────────────────────────────────────────────────────────────
@@ -247,8 +263,8 @@ async def get_order_status(
 
     Args:
         config: Configuration containing user_id.
-        order_id: The order ID (numeric or GID) or the customer-facing order number (e.g. "#1001"). Use when looking up a specific order.
-        customer_email: The customer's email address. Use when looking up all orders for a customer.
+        order_id: The order ID (numeric or GID) or the customer-facing order number (e.g. "#1001"), as a single value with no spaces. Use when looking up a specific order.
+        customer_email: The customer's full email address, exactly one address. Use when looking up all orders for a customer.
 
     Returns:
         A GetOrderStatusResult containing order status details.
@@ -259,12 +275,46 @@ async def get_order_status(
         emit_status("Checking your order...")
         logger.info(f"get_order_status called: order_id={order_id!r} customer_email={customer_email!r}")
 
-        if not order_id and not customer_email:
+        order_ref = order_id.strip() if isinstance(order_id, str) else ""
+        email_raw = customer_email.strip() if isinstance(customer_email, str) else ""
+        if not order_ref and not email_raw:
             logger.warning("get_order_status: neither order_id nor customer_email provided")
             return (
                 GetOrderStatusResult(success=False, message="Provide either order_id or customer_email."),
                 [],
             )
+
+        email = ""
+        if order_ref:
+            normalized_ref = _normalize_order_reference(order_ref)
+            if normalized_ref is None:
+                logger.warning(f"get_order_status: rejected order_id={order_id!r}")
+                return (
+                    GetOrderStatusResult(
+                        success=False,
+                        message=(
+                            "That is not a valid order ID or order number. Ask the customer for the order "
+                            "number shown in their order confirmation (for example #1001) and pass it on its own."
+                        ),
+                    ),
+                    [],
+                )
+            order_ref = normalized_ref
+        else:
+            normalized_email = _normalize_customer_email(email_raw)
+            if normalized_email is None:
+                logger.warning(f"get_order_status: rejected customer_email={customer_email!r}")
+                return (
+                    GetOrderStatusResult(
+                        success=False,
+                        message=(
+                            "That is not a valid email address. Ask the customer for the single email "
+                            "address they used when ordering."
+                        ),
+                    ),
+                    [],
+                )
+            email = normalized_email
 
         user_id, _, apps = _extract_config_fields(config)
         logger.info(f"get_order_status: user_id={user_id!r}")
@@ -299,8 +349,8 @@ async def get_order_status(
                 [],
             )
 
-        if order_id:
-            order_gid = f"gid://shopify/Order/{order_id}" if order_id.isdigit() else order_id
+        if order_ref:
+            order_gid = f"gid://shopify/Order/{order_ref}" if order_ref.isdigit() else order_ref
             logger.info(f"get_order_status: fetching single order order_gid={order_gid!r}")
 
             query = f"""
@@ -338,8 +388,9 @@ async def get_order_status(
 
             # Fallback: the value may be a customer-facing order number (e.g. "#1001")
             # rather than an internal order ID. Look it up via the orders(query:) search.
-            if not order_data:
-                logger.info(f"get_order_status: id lookup failed (invalid_id={invalid_id}), trying order number search for {order_id!r}")
+            # A GID is never an order number, so a missing GID stays not found.
+            if not order_data and not _ORDER_GID_RE.fullmatch(order_ref):
+                logger.info(f"get_order_status: id lookup failed (invalid_id={invalid_id}), trying order number search for {order_ref!r}")
                 name_query = f"""
                 query GetOrderByNumber($query: String!, $first: Int!) {{
                     orders(first: $first, query: $query) {{
@@ -352,7 +403,7 @@ async def get_order_status(
                     access_token=access_token,
                     api_version=_SHOPIFY_API_VERSION,
                     query=name_query,
-                    variables={"query": f"name:{order_id}", "first": 1},
+                    variables={"query": _search_term("name", order_ref), "first": 1},
                 )
                 if "errors" in name_data:
                     error_messages = [e.get("message", "Unknown error") for e in name_data["errors"]]
@@ -362,11 +413,11 @@ async def get_order_status(
                 order_data = edges[0]["node"] if edges else None
 
             if not order_data:
-                logger.warning(f"get_order_status: no order found for order_id={order_id!r} (id or order number)")
+                logger.warning(f"get_order_status: no order found for order_id={order_ref!r} (id or order number)")
                 return (
                     GetOrderStatusResult(
                         success=False,
-                        message=f"No order was found matching '{order_id}'. Please double-check that you are providing the right order ID or order number and try again.",
+                        message=f"No order was found matching '{order_ref}'. Please double-check that you are providing the right order ID or order number and try again.",
                     ),
                     [],
                 )
@@ -379,7 +430,7 @@ async def get_order_status(
             )
 
         emit_status("Checking your order history...")
-        logger.info(f"get_order_status: fetching orders for email={customer_email!r}")
+        logger.info(f"get_order_status: fetching orders for email={email!r}")
 
         query = f"""
         query GetOrdersByEmail($query: String!, $first: Int!) {{
@@ -397,7 +448,7 @@ async def get_order_status(
             access_token=access_token,
             api_version=_SHOPIFY_API_VERSION,
             query=query,
-            variables={"query": f"email:{customer_email}", "first": 20},
+            variables={"query": _search_term("email", email), "first": 20},
         )
         logger.info(f"get_order_status: response keys={list(data.keys()) if isinstance(data, dict) else type(data)}")
 
@@ -411,17 +462,17 @@ async def get_order_status(
         orders = [_parse_order_node(edge["node"]) for edge in edges]
 
         if not orders:
-            logger.warning(f"get_order_status: no orders found for email={customer_email!r}")
+            logger.warning(f"get_order_status: no orders found for email={email!r}")
             return (
-                GetOrderStatusResult(success=False, message=f"No orders found for {customer_email}"),
+                GetOrderStatusResult(success=False, message=f"No orders found for {email}"),
                 [],
             )
 
-        logger.info(f"get_order_status: found {len(orders)} order(s) for email={customer_email!r}")
+        logger.info(f"get_order_status: found {len(orders)} order(s) for email={email!r}")
         return (
             GetOrderStatusResult(
                 success=True,
-                message=f"Found {len(orders)} order(s) for {customer_email}",
+                message=f"Found {len(orders)} order(s) for {email}",
                 orders=orders,
             ),
             {"name": "Shopify", "tool": "Get Order Status", "data": [o.model_dump() for o in orders]},
@@ -1487,6 +1538,37 @@ def _parse_product_node(node: dict) -> tuple[ShopifyProduct, dict]:
         "variants": variant_info,
     }
     return product, artifact
+
+
+def _normalize_order_reference(raw: str | None) -> str | None:
+    """Return a trimmed order ID, order GID or order number that is safe to search for, else None.
+
+    Accepts e.g. "1001", "#1001", "# 1001" (as "#1001"), "1001-A" and "gid://shopify/Order/123".
+    Rejects blank values, values with spaces, and anything containing Shopify search syntax.
+    """
+    if not isinstance(raw, str):
+        return None
+    ref = re.sub(r"^#\s+", "#", raw.strip())
+    if not ref or len(ref) > _MAX_ORDER_REFERENCE_LEN:
+        return None
+    if _ORDER_GID_RE.fullmatch(ref) or _ORDER_NAME_RE.fullmatch(ref):
+        return ref
+    return None
+
+
+def _normalize_customer_email(raw: str | None) -> str | None:
+    """Return the trimmed email if it is one plain address that is safe to search for, else None."""
+    if not isinstance(raw, str):
+        return None
+    email = raw.strip()
+    if len(email) > _MAX_EMAIL_LEN or not _CUSTOMER_EMAIL_RE.fullmatch(email):
+        return None
+    return email
+
+
+def _search_term(field: str, value: str) -> str:
+    """Build a quoted `field:"value"` search term from a value already checked by a normalizer above."""
+    return f'{field}:"{value}"'
 
 
 def _parse_order_node(order_data: dict) -> ShopifyOrder:
